@@ -1,4 +1,4 @@
-import { get, set } from "idb-keyval";
+import { get, update } from "idb-keyval";
 
 export type ArchiveKind = "impresa" | "persona" | "fase";
 export interface ArchiveEntry {
@@ -14,15 +14,16 @@ export async function listArchive(): Promise<ArchiveEntry[]> {
   return ((await get(KEY)) as ArchiveEntry[] | undefined) ?? [];
 }
 export async function addToArchive(e: Omit<ArchiveEntry, "id" | "createdAt">) {
-  const all = await listArchive();
-  all.unshift({ ...e, id: crypto.randomUUID(), createdAt: Date.now() });
-  await set(KEY, all);
+  const entry = { ...e, id: crypto.randomUUID(), createdAt: Date.now() };
+  await update<ArchiveEntry[]>(KEY, (all = []) => [entry, ...all]);
 }
 export async function removeFromArchive(id: string) {
-  await set(KEY, (await listArchive()).filter((e) => e.id !== id));
+  await update<ArchiveEntry[]>(KEY, (all = []) => all.filter((e) => e.id !== id));
 }
-export async function updateArchive(entry: ArchiveEntry) {
-  await set(KEY, (await listArchive()).map((e) => (e.id === entry.id ? entry : e)));
+export async function updateArchive(entry: Pick<ArchiveEntry, "id"> & Partial<Omit<ArchiveEntry, "id">>) {
+  await update<ArchiveEntry[]>(KEY, (all = []) => all.map((e) => e.id === entry.id
+    ? { ...e, ...entry, fields: { ...e.fields, ...entry.fields } }
+    : e));
 }
 
 export const KIND_FOR_TAG: Record<string, ArchiveKind> = {

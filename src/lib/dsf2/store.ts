@@ -41,6 +41,8 @@ export function loadFile(buf: ArrayBuffer | Uint8Array, name: string) {
 }
 
 export function closeFile() {
+  clearTimeout(saveTimer);
+  saveTimer = undefined;
   docs.clear();
   state = { file: null, dirty: new Set(), version: state.version + 1 };
   listeners.forEach((l) => l());

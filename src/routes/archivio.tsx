@@ -37,7 +37,7 @@ function ArchivioPage() {
                   <div className="grid gap-2 border-t border-border p-3 sm:grid-cols-2">
                     {Object.entries(e.fields).filter(([, v]) => v && !v.startsWith("{\\rtf") && v.length < 200).map(([f, v]) => (
                       <label key={f} className="block text-xs text-muted-foreground">{attrLabel(f)}
-                        <Input className="mt-1 h-8" defaultValue={v} onBlur={(ev) => void updateArchive({ ...e, fields: { ...e.fields, [f]: ev.target.value } })} />
+                        <Input className="mt-1 h-8" defaultValue={v} onBlur={(ev) => void updateArchive({ id: e.id, fields: { [f]: ev.target.value } })} />
                       </label>
                     ))}
                   </div>

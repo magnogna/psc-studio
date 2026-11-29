@@ -1,9 +1,13 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { parseDsf2, writeDsf2 } from "./container";
+import { BASE, CapacityError, PAYLOAD, SECTOR, parseDsf2, writeDsf2, type Dsf2File } from "./container";
+import { sampleDsf2, syntheticDsf2 } from "@/test/dsf2-fixture";
 
-const raw = new Uint8Array(readFileSync(path.resolve(__dirname, "../../test/fixtures/sample.dsf2")));
+const raw = sampleDsf2();
+const section = (file: Dsf2File, tag: string) => {
+  const sec = file.sections.find((s) => s.rootTag === tag);
+  if (!sec?.originalXml) throw new Error(`Missing synthetic section: ${tag}`);
+  return { ...sec, originalXml: sec.originalXml };
+};
 
 describe("dsf2 container", () => {
   it("reads all XML sections of the sample, including multi-sector ones", () => {
@@ -17,42 +21,73 @@ describe("dsf2 container", () => {
 
   it("writes an edit and reads it back unchanged elsewhere", () => {
     const f = parseDsf2(raw);
-    const comm = f.sections.find((s) => s.rootTag === "CollectionComm")!;
-    const edited = comm.originalXml!.replace("Corso Novara 223/A", "Via Roma 1");
+    const comm = section(f, "CollectionComm");
+    const edited = comm.originalXml.replace("Via Sintetica 1", "Via Sintetica 2");
     const out = writeDsf2(f, new Map([[comm.id, edited]]));
     const g = parseDsf2(out);
-    expect(g.sections.find((s) => s.id === comm.id)!.originalXml).toBe(edited);
+    expect(section(g, "CollectionComm").originalXml).toBe(edited);
     for (const s of f.sections) {
       if (s.id === comm.id) continue;
-      expect(Buffer.compare(g.sections.find((x) => x.id === s.id)!.bytes, s.bytes)).toBe(0);
+      expect(g.sections.find((x) => x.id === s.id)?.bytes).toEqual(s.bytes);
+      for (const sector of [...s.indexes, ...s.sectors]) {
+        const offset = BASE + sector * SECTOR;
+        expect(out.slice(offset, offset + SECTOR)).toEqual(raw.slice(offset, offset + SECTOR));
+      }
     }
   });
 
   it("grows a section beyond its allocated sectors and reads it back", () => {
     const f = parseDsf2(raw);
-    const comm = f.sections.find((s) => s.rootTag === "CollectionComm")!;
+    const comm = section(f, "CollectionComm");
     let noise = "";
     for (let i = 0; i < 4000; i++) noise += ((i * 7919) % 100003).toString(36);
-    const edited = comm.originalXml!.replace('Fax=""', `Fax="${noise}"`);
+    const edited = comm.originalXml.replace('Fax=""', `Fax="${noise}"`);
     const out = writeDsf2(f, new Map([[comm.id, edited]]));
     expect(out.length).toBeGreaterThan(raw.length);
     const g = parseDsf2(out);
-    expect(g.sections.find((s) => s.id === comm.id)!.originalXml).toBe(edited);
+    expect(section(g, "CollectionComm").originalXml).toBe(edited);
     expect(g.sections.length).toBe(f.sections.length);
+  });
+
+  it("preserves every byte when no section is changed", () => {
+    expect(writeDsf2(parseDsf2(raw), new Map())).toEqual(raw);
+  });
+
+  it("rejects invalid and header-only files", () => {
+    expect(() => parseDsf2(new TextEncoder().encode("not a dsf2"))).toThrow();
+    expect(() => parseDsf2(new TextEncoder().encode("AAMVHFSS"))).toThrow("Nessuna sezione leggibile");
+  });
+
+  it("reports the existing index-chain capacity without modifying the source", () => {
+    const f = parseDsf2(raw);
+    const comm = section(f, "CollectionComm");
+    let seed = 123456789;
+    const noise = Array.from({ length: 1_500_000 }, () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return String.fromCharCode(33 + (seed >>> 16) % 90);
+    }).join("");
+    let error: unknown;
+    try { writeDsf2(f, new Map([[comm.id, `<CollectionComm>${noise}</CollectionComm>`]])); }
+    catch (caught) { error = caught; }
+    expect(error).toBeInstanceOf(CapacityError);
+    if (!(error instanceof CapacityError)) throw new Error("Expected capacity error");
+    expect(error.have).toBe(504 * PAYLOAD);
+    expect(error.need).toBeGreaterThan(error.have);
+    expect(f.raw).toEqual(raw);
   });
 });
 
 describe("archivi grandi (sezioni oltre 1 MB)", () => {
   it("legge per intero le lavorazioni di un archivio multi-blocco", () => {
-    const p = "/mnt/user-uploads/ARCHIVIO_Fasi_Lavoro_PROG.dsf2";
-    let buf: Uint8Array;
-    try { buf = new Uint8Array(readFileSync(p)); } catch { return; }
+    const xml = `<CollectionLavorazioni Titolo="LAVORAZIONI">${"Dati sintetici di prova. ".repeat(50000)}</CollectionLavorazioni>`;
+    const buf = syntheticDsf2([xml]);
     const f = parseDsf2(buf);
-    const lav = f.sections.find((s) => s.rootTag === "CollectionLavorazioni")!;
+    const lav = section(f, "CollectionLavorazioni");
     expect(lav.bytes.length).toBeGreaterThan(1048576);
-    expect(lav.originalXml!.trimEnd().endsWith("</CollectionLavorazioni>")).toBe(true);
-    const out = writeDsf2(f, new Map([[lav.id, lav.originalXml!.replace("LAVORAZIONI", "LAVORAZIONI ")]]));
+    expect(lav.originalXml).toBe(xml);
+    const edited = lav.originalXml.replace("LAVORAZIONI", "LAVORAZIONI ");
+    const out = writeDsf2(f, new Map([[lav.id, edited]]));
     const g = parseDsf2(out);
-    expect(g.sections.find((s) => s.id === lav.id)!.originalXml!.length).toBe(lav.originalXml!.length + 1);
+    expect(section(g, "CollectionLavorazioni").originalXml).toBe(edited);
   }, 120000);
 });
