@@ -1,6 +1,6 @@
 # Roadmap
-- [ ] Fase 0: audit sintetico del codice, test, privacy fixture e rischi DSF2; piano incrementale senza migrazione
-- [ ] Fase 0: correggere soltanto problemi semplici riprodotti e verificare le regressioni
+- [x] Fase 0: audit sintetico del codice, test, privacy fixture e rischi DSF2; piano incrementale senza migrazione (README)
+- [x] Fase 0: correzioni circoscritte archivio/bozza e fixture sintetiche; 20 test e verifica browser
 - [x] Lettore/scrittore .dsf2
 - [x] Editor capitoli + archivio
 - [x] Cronoprogramma (Gantt)

@@ -44,10 +44,10 @@ export function syntheticDsf2(xmls: string[]): Uint8Array {
 }
 
 export const sampleXml = [
-  '<CollectionComm Titolo="Committenti"><CollectionCommittenti CountId="3"><ItemCommittenti IdND="1" Tp="2" IsRoot="true"/><ItemCommittenti IdND="2" Tp="2" IsRoot="false" Indir="Via Sintetica 1" Fax=""/></CollectionCommittenti></CollectionComm>',
-  '<CollectionLavorazioni Titolo="LAVORAZIONI"><CollectionLavorazioni CountId="4"><ItemLavorazione IdND="1" Tp="31" IsRoot="true"/><ItemLavorazione IdND="2" Tp="31" IdPrnt="1" TpPrnt="31" IsRoot="false" IsCartella="true" Titolo="Cartella sintetica"/><ItemLavorazione IdND="3" Tp="31" IdPrnt="2" TpPrnt="31" IsRoot="false" Titolo="Fase sintetica"><CollectionLvTaskGantt><ItemLvTaskGantt DtInizio="01/01/2026" Durata="2"/></CollectionLvTaskGantt></ItemLavorazione></CollectionLavorazioni></CollectionLavorazioni>',
-  '<CollectionLavoratori><CollectionLavoratori CountId="3"><ItemLavoratore IdND="2" Tp="32" IdPrnt="3" TpPrnt="31" IsRoot="false" Titolo="Addetto sintetico"/></CollectionLavoratori></CollectionLavoratori>',
-  '<CollectionRischi><CollectionRischi CountId="3"><ItemRischio IdND="2" Tp="12" IdPrnt="2" TpPrnt="32" IsRoot="false" Titolo="Rischio sintetico" DannoPro="1" DannoEnt="2"/></CollectionRischi></CollectionRischi>',
+  '<CollectionComm Titolo="Committenti" CountId="3"><ItemCommittenti IdND="1" Tp="2" IsRoot="true"/><ItemCommittenti IdND="2" Tp="2" IsRoot="false" Indir="Via Sintetica 1" Fax=""/></CollectionComm>',
+  '<CollectionLavorazioni Titolo="LAVORAZIONI" CountId="4"><ItemLavorazione IdND="1" Tp="31" IsRoot="true"/><ItemLavorazione IdND="2" Tp="31" IdPrnt="1" TpPrnt="31" IsRoot="false" IsCartella="true" Titolo="Cartella sintetica"/><ItemLavorazione IdND="3" Tp="31" IdPrnt="2" TpPrnt="31" IsRoot="false" Titolo="Fase sintetica"><CollectionLvTaskGantt><ItemLvTaskGantt DtInizio="01/01/2026" Durata="2"/></CollectionLvTaskGantt></ItemLavorazione></CollectionLavorazioni>',
+  '<CollectionLavoratori CountId="3"><ItemLavoratore IdND="2" Tp="32" IdPrnt="3" TpPrnt="31" IsRoot="false" Titolo="Addetto sintetico"/></CollectionLavoratori>',
+  '<CollectionRischi CountId="3"><ItemRischio IdND="2" Tp="12" IdPrnt="2" TpPrnt="32" IsRoot="false" Titolo="Rischio sintetico" DannoPro="1" DannoEnt="2"/></CollectionRischi>',
   '<GanttLavorazioni Titolo="Cronoprogramma"/>',
 ];
 

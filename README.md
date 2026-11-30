@@ -68,7 +68,8 @@ Prima di implementare autenticazione, raccogliere i dati profilo necessari; non 
 
 - Baseline: 12 test esistenti passati in questa sessione, incluso l'archivio multi-blocco disponibile nell'upload.
 - Nuovi test archivio: tre fallimenti osservati prima della correzione.
-- Risultati finali e verifica browser riportati nel resoconto consegnato dopo l'esecuzione.
+- Verifica finale: **20 test passati in 8 file**, con massimo 2 worker; nessun test dipendente dagli upload.
+- Browser: entrambe le modifiche dell'archivio persistono dopo ricarica; controllo a 548×631 senza scorrimento orizzontale e senza errori runtime. Ultimo controllo automatico dell'app: `build OK`.
 - Nessuna verifica reale CerTus e nessuna certificazione di completezza normativa dei documenti.
 
 ## Sviluppo
