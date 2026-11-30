@@ -1,4 +1,5 @@
-import { deflate, inflate } from "pako";
+import { deflate, Inflate } from "pako";
+import { parseSectionXml } from "./xml";
 
 /**
  * Lettore/scrittore del contenitore ACCA .dsf2 (ricostruito per analisi, non documentato).
@@ -37,9 +38,13 @@ function readChain(raw: Uint8Array, start: number, n: number, byFirst: () => Map
       count++;
     }
     if (count < 504) break;
-    const last = sectors[sectors.length - 1]!;
+    const last = sectors.at(-1);
+    if (last === undefined) return null;
     cur = (byFirst().get(last + 1) ?? []).find((c) => !indexes.includes(c) && !isAACS(raw, c));
+    if (cur === undefined) return null;
   }
+  if (cur !== undefined && indexes.length === 64) return null;
+  if (new Set(sectors).size !== sectors.length) return null;
   return sectors.length ? { sectors, indexes } : null;
 }
 
@@ -62,6 +67,36 @@ export interface Dsf2File {
   name: string;
   raw: Uint8Array;
   sections: Dsf2Section[];
+  issues: Dsf2ReadIssue[];
+}
+
+export interface Dsf2ReadIssue { sector: number; reason: string }
+export interface Dsf2ReadLimits { maxChunkBytes: number; maxSectionBytes: number; maxTotalBytes: number }
+export const DEFAULT_READ_LIMITS: Readonly<Dsf2ReadLimits> = {
+  maxChunkBytes: CHUNK, maxSectionBytes: 128 * CHUNK, maxTotalBytes: 256 * CHUNK,
+};
+export class Dsf2ReadError extends Error {
+  constructor(message: string, public issues: Dsf2ReadIssue[]) { super(message); }
+}
+
+/** Streaming: stop even when the declared uncompressed length is false. */
+function inflateBounded(compressed: Uint8Array, limit: number, consume: (n: number) => void) {
+  const parts: Uint8Array[] = [];
+  let length = 0;
+  const stream = new Inflate({ chunkSize: Math.min(65536, limit + 1) });
+  stream.onData = (part) => {
+    if (!(part instanceof Uint8Array)) throw new Error("Decompressione non binaria");
+    consume(part.length);
+    length += part.length;
+    if (length > limit) throw new Error("Limite di decompressione del blocco superato");
+    parts.push(part);
+  };
+  stream.push(compressed, true);
+  if (stream.err || !stream.ended) throw new Error("Blocco zlib non decomprimibile o incompleto");
+  const bytes = new Uint8Array(length);
+  let offset = 0;
+  for (const part of parts) { bytes.set(part, offset); offset += part.length; }
+  return bytes;
 }
 
 const u32 = (b: Uint8Array, off: number) =>
@@ -97,12 +132,19 @@ function describe(text: string) {
   return { rootTag: m?.[1] ?? "", title: t?.[1]?.replace(/&apos;/g, "'").replace(/&amp;/g, "&") ?? "" };
 }
 
-export function parseDsf2(input: ArrayBuffer | Uint8Array, name = "documento.dsf2"): Dsf2File {
+export function parseDsf2(input: ArrayBuffer | Uint8Array, name = "documento.dsf2", options: Partial<Dsf2ReadLimits> = {}): Dsf2File {
+  const limits = { ...DEFAULT_READ_LIMITS, ...options };
+  for (const value of Object.values(limits)) {
+    if (!Number.isSafeInteger(value) || value < 1) throw new Error("Limiti di decompressione non validi");
+  }
   const raw = input instanceof Uint8Array ? input : new Uint8Array(input);
   if (!isDsf2(raw)) throw new Error("Il file non sembra un documento .dsf2 di CerTus.");
   const n = Math.floor((raw.length - BASE) / SECTOR);
   const sections: Dsf2Section[] = [];
   const used = new Set<number>();
+  const attempted = new Set<number>();
+  const issues: Dsf2ReadIssue[] = [];
+  let consumed = 0;
   let firstMap: Map<number, number[]> | null = null;
   const byFirst = () => {
     if (!firstMap) {
@@ -122,28 +164,40 @@ export function parseDsf2(input: ArrayBuffer | Uint8Array, name = "documento.dsf
     const o = BASE + i * SECTOR;
     const first = u32(raw, o);
     if (first === 0 || first >= n || !isAACS(raw, first)) continue;
+    attempted.add(first);
     const chain = readChain(raw, i, n, byFirst);
-    if (!chain) continue;
+    if (!chain) { issues.push({ sector: i, reason: "Catena dei settori indice non leggibile, duplicata o incompleta" }); continue; }
     const { sectors, indexes } = chain;
+    sectors.forEach((s) => used.add(s));
+    indexes.forEach((s) => used.add(s));
     const data = gather(raw, sectors);
     const chunks = Math.max(1, u32(data, 12));
     const parts: Uint8Array[] = [];
     const checks: number[] = [];
     let p = HDR_OFF;
     let ok = true;
+    let reason = "";
+    let sectionBytes = 0;
     for (let c = 0; c < chunks; c++) {
       const clen = u32(data, p);
       const ulen = u32(data, p + 4);
-      if (u32(data, p + 12) !== clen + 16 || p + 16 + clen > data.length) { ok = false; break; }
+      if (p + 16 > data.length || u32(data, p + 12) !== clen + 16 || p + 16 + clen > data.length) { ok = false; reason = "Intestazione o lunghezza del blocco non valida"; break; }
+      if (ulen > limits.maxChunkBytes || sectionBytes + ulen > limits.maxSectionBytes || consumed + ulen > limits.maxTotalBytes) {
+        ok = false; reason = "Limite configurato di decompressione superato"; break;
+      }
       checks.push(u32(data, p + 8));
       try {
-        const part = inflate(data.subarray(p + 16, p + 16 + clen));
-        if (part.length !== ulen) { ok = false; break; }
+        const part = inflateBounded(data.subarray(p + 16, p + 16 + clen), limits.maxChunkBytes, (size) => {
+          consumed += size;
+          sectionBytes += size;
+          if (sectionBytes > limits.maxSectionBytes || consumed > limits.maxTotalBytes) throw new Error("Limite configurato di decompressione superato");
+        });
+        if (part.length !== ulen) { ok = false; reason = "Lunghezza decompressa diversa da quella dichiarata"; break; }
         parts.push(part);
-      } catch { ok = false; break; }
+      } catch (e) { ok = false; reason = e instanceof Error ? e.message : "Decompressione fallita"; break; }
       p += 16 + clen;
     }
-    if (!ok) continue;
+    if (!ok) { issues.push({ sector: i, reason }); continue; }
     const total = parts.reduce((t, x) => t + x.length, 0);
     const bytes = new Uint8Array(total);
     let q = 0;
@@ -153,6 +207,10 @@ export function parseDsf2(input: ArrayBuffer | Uint8Array, name = "documento.dsf
     const head = utf8.decode(bytes.subarray(0, 64));
     const xml = /^\s*</.test(head) && !head.includes("\u0000");
     const text = xml ? utf8.decode(bytes) : "";
+    if (xml) {
+      try { parseSectionXml(text); }
+      catch { issues.push({ sector: i, reason: "XML non valido: sezione non modificabile" }); continue; }
+    }
     const d = xml ? describe(text) : { rootTag: "", title: "" };
     sections.push({
       id: i,
@@ -167,8 +225,11 @@ export function parseDsf2(input: ArrayBuffer | Uint8Array, name = "documento.dsf
       bytes,
     });
   }
-  if (sections.length === 0) throw new Error("Nessuna sezione leggibile trovata nel file.");
-  return { name, raw, sections };
+  for (let s = 0; s < n; s++) {
+    if (isAACS(raw, s) && !used.has(s) && !attempted.has(s)) issues.push({ sector: s, reason: "Sezione AACS senza catena indice riconoscibile" });
+  }
+  if (sections.length === 0) throw new Dsf2ReadError(`Nessuna sezione leggibile trovata nel file. ${issues.map((x) => `Settore ${x.sector}: ${x.reason}`).join("; ")}`, issues);
+  return { name, raw, sections, issues };
 }
 
 export class CapacityError extends Error {

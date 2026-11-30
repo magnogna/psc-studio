@@ -1,4 +1,5 @@
 # Roadmap
+- [ ] Fase 1: diagnostica DSF2 e limiti decompressione, inserimento atomico, bozze affidabili, date rigorose, avviso RTF, test e documentazione
 - [x] Fase 0: audit sintetico del codice, test, privacy fixture e rischi DSF2; piano incrementale senza migrazione (README)
 - [x] Fase 0: correzioni circoscritte archivio/bozza e fixture sintetiche; 20 test e verifica browser
 - [x] Lettore/scrittore .dsf2
