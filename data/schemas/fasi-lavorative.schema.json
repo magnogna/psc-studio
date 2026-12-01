@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://psc-studio.codeberg.page/data/schemas/fasi-lavorative.schema.json",
+  "title": "Fase lavorativa - PSC Studio",
+  "description": "Scheda di una fase lavorativa nel catalogo condiviso. Le relazioni usano identificativi stabili (UUID) di altre entità del catalogo.",
+  "type": "object",
+  "allOf": [
+    { "$ref": "./common.schema.json" }
+  ],
+  "required": ["id", "code", "name", "category", "version", "provenance", "updatedAt", "phaseType"],
+  "properties": {
+    "id": { "$ref": "./common.schema.json#/properties/id" },
+    "code": { "$ref": "./common.schema.json#/properties/code" },
+    "name": { "$ref": "./common.schema.json#/properties/name" },
+    "description": { "$ref": "./common.schema.json#/properties/description" },
+    "category": { "$ref": "./common.schema.json#/properties/category" },
+    "version": { "$ref": "./common.schema.json#/properties/version" },
+    "provenance": { "$ref": "./common.schema.json#/properties/provenance" },
+    "updatedAt": { "$ref": "./common.schema.json#/properties/updatedAt" },
+    "phaseType": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Tipologia di fase (es. edilizia, impianti, strade, bonifica)."
+    },
+    "subPhases": {
+      "type": "array",
+      "items": { "type": "string", "format": "uuid" },
+      "description": "Identificativi delle sottofasi collegate."
+    },
+    "workOperations": {
+      "type": "array",
+      "items": { "type": "string", "format": "uuid" },
+      "description": "Identificativi delle lavorazioni collegate."
+    },
+    "hazards": {
+      "type": "array",
+      "items": { "type": "string", "format": "uuid" },
+      "description": "Identificativi dei rischi associati."
+    },
+    "preventiveMeasures": {
+      "type": "array",
+      "items": { "type": "string", "format": "uuid" },
+      "description": "Identificativi delle misure preventive associate."
+    },
+    "protectiveMeasures": {
+      "type": "array",
+      "items": { "type": "string", "format": "uuid" },
+      "description": "Identificativi delle misure protettive associate."
+    },
+    "machines": {
+      "type": "array",
+      "items": { "type": "string", "format": "uuid" },
+      "description": "Identificativi dei macchinari utilizzati."
+    },
+    "equipments": {
+      "type": "array",
+      "items": { "type": "string", "format": "uuid" },
+      "description": "Identificativi delle attrezzature utilizzate."
+    },
+    "materials": {
+      "type": "array",
+      "items": { "type": "string", "format": "uuid" },
+      "description": "Identificativi dei materiali utilizzati."
+    },
+    "ppe": {
+      "type": "array",
+      "items": { "type": "string", "format": "uuid" },
+      "description": "Identificativi dei DPI richiesti."
+    },
+    "professionals": {
+      "type": "array",
+      "items": { "type": "string", "format": "uuid" },
+      "description": "Identificativi delle figure professionali coinvolte."
+    },
+    "procedures": {
+      "type": "array",
+      "items": { "type": "string", "format": "uuid" },
+      "description": "Identificativi delle procedure di riferimento."
+    },
+    "normativeReferences": {
+      "type": "array",
+      "items": { "type": "string", "format": "uuid" },
+      "description": "Identificativi dei riferimenti normativi."
+    },
+    "durationDays": {
+      "type": ["integer", "null"],
+      "minimum": 0,
+      "description": "Durata presunta in giorni. Null se non disponibile."
+    },
+    "startDate": {
+      "type": ["string", "null"],
+      "format": "date",
+      "description": "Data di inizio presunta (YYYY-MM-DD). Null se non disponibile."
+    }
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://psc-studio.codeberg.page/data/schemas/common.schema.json",
+  "title": "Entità base PSC Studio",
+  "description": "Campi comuni a ogni entità degli archivi condivisi di PSC Studio. Tutti i dati sono generali e non personali.",
+  "type": "object",
+  "required": ["id", "code", "name", "category", "version", "provenance", "updatedAt"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Identificativo univoco universale dell'entità nel catalogo condiviso."
+    },
+    "code": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Codice alfanumerico breve e stabile dell'entità."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Nome leggibile dell'entità."
+    },
+    "description": {
+      "type": ["string", "null"],
+      "description": "Descrizione testuale dell'entità. Può essere null se non disponibile."
+    },
+    "category": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Categoria di appartenenza dell'entità."
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-((?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\\+([0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*))?$",
+      "description": "Versione semantica (SemVer) dell'entità."
+    },
+    "provenance": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Provenienza dell'entità (es. nome del catalogo, autore, fonte normativa)."
+    },
+    "updatedAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Data e ora dell'ultimo aggiornamento in formato ISO 8601 UTC."
+    }
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://psc-studio.codeberg.page/data/schemas/archive.schema.json",
+  "title": "Archivio condiviso - PSC Studio",
+  "description": "Struttura di un file archivio contenente record di una singola tipologia di entità (fasi, rischi, macchinari, ecc.). Tutti i dati sono generali e non personali.",
+  "type": "object",
+  "required": ["archiveId", "archiveName", "version", "recordCount", "updatedAt", "schemaVersion", "records"],
+  "properties": {
+    "archiveId": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Identificativo univoco dell'archivio (deve corrispondere all'id nel manifest)."
+    },
+    "archiveName": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Nome leggibile dell'archivio."
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-((?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\\+([0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*))?$",
+      "description": "Versione semantica dell'archivio."
+    },
+    "recordCount": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Numero di record contenuti nell'archivio."
+    },
+    "updatedAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Data e ora dell'ultimo aggiornamento dell'archivio (ISO 8601 UTC)."
+    },
+    "schemaVersion": {
+      "type": "string",
+      "description": "Versione dello schema JSON usato per validare i record."
+    },
+    "records": {
+      "type": "array",
+      "description": "Elenco dei record dell'archivio. Ogni record deve contenere almeno i campi comuni definiti in common.schema.json.",
+      "items": {
+        "type": "object",
+        "required": ["id", "code", "name", "category", "version", "provenance", "updatedAt"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "code": { "type": "string", "minLength": 1 },
+          "name": { "type": "string", "minLength": 1 },
+          "description": { "type": ["string", "null"] },
+          "category": { "type": "string", "minLength": 1 },
+          "version": { "type": "string" },
+          "provenance": { "type": "string", "minLength": 1 },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        },
+        "additionalProperties": true
+      }
+    }
+  },
+  "additionalProperties": false
+}

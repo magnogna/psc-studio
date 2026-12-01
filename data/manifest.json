@@ -1,0 +1,97 @@
+{
+  "schema_version": "1.0.0",
+  "catalog_version": "1.0.0",
+  "updated_at": "2026-12-01T00:00:00Z",
+  "archives": [
+    {
+      "id": "fasi-lavorative",
+      "name": "Fasi lavorative",
+      "path": "fasi-lavorative/edilizia.json",
+      "version": "1.0.0",
+      "sha256": "",
+      "records": 0,
+      "schema_version": "1.0.0"
+    },
+    {
+      "id": "lavorazioni",
+      "name": "Lavorazioni",
+      "path": "lavorazioni/edilizia.json",
+      "version": "1.0.0",
+      "sha256": "",
+      "records": 0,
+      "schema_version": "1.0.0"
+    },
+    {
+      "id": "rischi",
+      "name": "Rischi",
+      "path": "rischi/generali.json",
+      "version": "1.0.0",
+      "sha256": "",
+      "records": 0,
+      "schema_version": "1.0.0"
+    },
+    {
+      "id": "misure-preventive",
+      "name": "Misure preventive",
+      "path": "misure-preventive/generali.json",
+      "version": "1.0.0",
+      "sha256": "",
+      "records": 0,
+      "schema_version": "1.0.0"
+    },
+    {
+      "id": "macchinari",
+      "name": "Macchinari",
+      "path": "macchinari/generali.json",
+      "version": "1.0.0",
+      "sha256": "",
+      "records": 0,
+      "schema_version": "1.0.0"
+    },
+    {
+      "id": "attrezzature",
+      "name": "Attrezzature",
+      "path": "attrezzature/generali.json",
+      "version": "1.0.0",
+      "sha256": "",
+      "records": 0,
+      "schema_version": "1.0.0"
+    },
+    {
+      "id": "dpi",
+      "name": "Dispositivi di Protezione Individuale",
+      "path": "dpi/generali.json",
+      "version": "1.0.0",
+      "sha256": "",
+      "records": 0,
+      "schema_version": "1.0.0"
+    },
+    {
+      "id": "materiali",
+      "name": "Materiali",
+      "path": "materiali/generali.json",
+      "version": "1.0.0",
+      "sha256": "",
+      "records": 0,
+      "schema_version": "1.0.0"
+    },
+    {
+      "id": "procedure",
+      "name": "Procedure",
+      "path": "procedure/generali.json",
+      "version": "1.0.0",
+      "sha256": "",
+      "records": 0,
+      "schema_version": "1.0.0"
+    },
+    {
+      "id": "normativa",
+      "name": "Riferimenti normativi",
+      "path": "normativa/italia.json",
+      "version": "1.0.0",
+      "sha256": "",
+      "records": 0,
+      "schema_version": "1.0.0"
+    }
+  ]
+}
