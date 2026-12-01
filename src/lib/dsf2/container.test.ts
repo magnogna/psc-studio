@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BASE, CapacityError, PAYLOAD, SECTOR, parseDsf2, writeDsf2, type Dsf2File } from "./container";
+import { BASE, CapacityError, Dsf2ReadError, PAYLOAD, SECTOR, parseDsf2, writeDsf2, type Dsf2File } from "./container";
 import { sampleDsf2, syntheticDsf2 } from "@/test/dsf2-fixture";
 
 const raw = sampleDsf2();
@@ -90,4 +90,66 @@ describe("archivi grandi (sezioni oltre 1 MB)", () => {
     const g = parseDsf2(out);
     expect(section(g, "CollectionLavorazioni").originalXml).toBe(edited);
   }, 120000);
+});
+
+describe("diagnostica e budget DSF2", () => {
+  const fixture = () => syntheticDsf2(["<Prima/>", `<Seconda>${"x".repeat(10000)}</Seconda>`]);
+  it("reports a corrupt zlib section and preserves its raw sectors on export", () => {
+    const bytes = fixture();
+    const second = parseDsf2(bytes).sections[1];
+    if (!second || second.sectors[0] === undefined) throw new Error("Missing second section");
+    bytes[BASE + second.sectors[0] * SECTOR + 0x90] = 0;
+    const file = parseDsf2(bytes);
+    expect(file.sections).toHaveLength(1);
+    expect(file.issues).toEqual([{ sector: second.id, reason: "Blocco zlib non decomprimibile o incompleto" }]);
+    const first = file.sections[0];
+    if (!first) throw new Error("Missing first section");
+    const out = writeDsf2(file, new Map([[first.id, "<Prima Modifica=\"si\"/>"]]));
+    for (const sector of [...second.indexes, ...second.sectors]) expect(out.slice(BASE + sector * SECTOR, BASE + (sector + 1) * SECTOR)).toEqual(bytes.slice(BASE + sector * SECTOR, BASE + (sector + 1) * SECTOR));
+  });
+  it("enforces a configurable section budget", () => {
+    const file = parseDsf2(fixture(), "budget.dsf2", { maxSectionBytes: 100 });
+    expect(file.sections.map((s) => s.rootTag)).toEqual(["Prima"]);
+    expect(file.issues[0]?.reason).toContain("Limite");
+  });
+  it("enforces the cumulative budget across sections", () => {
+    const bytes = syntheticDsf2([`<A>${"a".repeat(70)}</A>`, `<B>${"b".repeat(70)}</B>`]);
+    const file = parseDsf2(bytes, "totale.dsf2", { maxTotalBytes: 100 });
+    expect(file.sections).toHaveLength(1);
+    expect(file.issues).toHaveLength(1);
+  });
+  it("stops actual inflation with a false declared size", () => {
+    const bytes = fixture();
+    const second = parseDsf2(bytes).sections[1];
+    const sector = second?.sectors[0];
+    if (sector === undefined) throw new Error("Missing section");
+    new DataView(bytes.buffer).setUint32(BASE + sector * SECTOR + 0x84, 10, true);
+    const file = parseDsf2(bytes, "false-size.dsf2", { maxChunkBytes: 100 });
+    expect(file.sections).toHaveLength(1);
+    expect(file.issues[0]?.reason).toContain("Limite");
+  });
+  it("reports invalid XML without exposing it as an editable section", () => {
+    const file = parseDsf2(syntheticDsf2(["<Valid/>", "<Broken>"]));
+    expect(file.sections.map((s) => s.rootTag)).toEqual(["Valid"]);
+    expect(file.issues[0]?.reason).toContain("XML non valido");
+  });
+  it("exposes diagnostics when every section is unreadable", () => {
+    try { parseDsf2(syntheticDsf2(["<Broken>"])); throw new Error("Expected rejection"); }
+    catch (e) {
+      expect(e).toBeInstanceOf(Dsf2ReadError);
+      if (!(e instanceof Dsf2ReadError)) throw e;
+      expect(e.issues).toHaveLength(1);
+    }
+  });
+  it("rejects invalid budget settings", () => {
+    for (const maxTotalBytes of [0, -1, Number.NaN, Infinity, 1.5]) expect(() => parseDsf2(raw, "a.dsf2", { maxTotalBytes })).toThrow("Limiti");
+  });
+  it("reports an orphan AACS section", () => {
+    const bytes = fixture();
+    const second = parseDsf2(bytes).sections[1];
+    if (!second) throw new Error("Missing section");
+    bytes.fill(0, BASE + second.id * SECTOR, BASE + second.id * SECTOR + PAYLOAD);
+    const file = parseDsf2(bytes);
+    expect(file.issues[0]?.reason).toContain("senza catena indice");
+  });
 });

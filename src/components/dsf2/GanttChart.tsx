@@ -6,19 +6,21 @@ const DAY = 16;
 const ROW = 30;
 
 export function GanttChart({ rows, id, readOnly = false }: { rows: GanttRow[]; id: number; readOnly?: boolean }) {
-  const dated = rows.filter((r) => r.start && !r.folder);
+  const dated = rows.flatMap((r) => r.start && !r.folder && Number.isFinite(r.days) ? [{ ...r, start: r.start }] : []);
   const drag = useRef<{ row: GanttRow; x: number; mode: "move" | "resize"; orig: number } | null>(null);
   const [preview, setPreview] = useState<{ row: GanttRow; delta: number; mode: "move" | "resize" } | null>(null);
   if (!dated.length) return <p className="text-sm text-muted-foreground">Nessuna lavorazione con date nel cronoprogramma.</p>;
-  const min = new Date(Math.min(...dated.map((r) => r.start!.getTime())));
-  const max = new Date(Math.max(...dated.map((r) => addDays(r.start!, r.days).getTime())));
+  const min = new Date(Math.min(...dated.map((r) => r.start.getTime())));
+  const max = new Date(Math.max(...dated.map((r) => addDays(r.start, r.days).getTime())));
   const total = Math.max(14, diffDays(min, max) + 7);
+  if (!Number.isFinite(total) || total > 36600) return <p role="alert" className="text-destructive">Intervallo troppo esteso per visualizzare il diagramma. Date e durate restano invariate nella tabella.</p>;
   const width = total * DAY;
   const commit = (r: GanttRow, mode: "move" | "resize", delta: number) => {
-    if (!r.task || !delta) return;
+    const { task, start } = r;
+    if (!task || !start || !delta || !Number.isFinite(r.days)) return;
     mutate(id, () => {
-      if (mode === "move") r.task!.setAttribute("DtInizio", fmtIt(addDays(r.start!, delta)));
-      else r.task!.setAttribute("Durata", String(Math.max(1, r.days + delta)));
+      if (mode === "move") task.setAttribute("DtInizio", fmtIt(addDays(start, delta)));
+      else task.setAttribute("Durata", String(Math.max(1, r.days + delta)));
     });
   };
   const months: { x: number; label: string }[] = [];
@@ -39,7 +41,7 @@ export function GanttChart({ rows, id, readOnly = false }: { rows: GanttRow[]; i
         {Array.from({ length: Math.ceil(total / 7) }, (_, w) => <line key={w} x1={w * 7 * DAY} x2={w * 7 * DAY} y1={22} y2={rows.length * ROW + 36} className="stroke-grid-line" strokeDasharray="2 3" />)}
         {rows.map((r, i) => {
           const y = 30 + i * ROW;
-          if (!r.start || r.folder) return <text key={i} x={4} y={y + 18} className="fill-foreground text-[11px] font-semibold">{r.title}</text>;
+          if (!r.start || r.folder || !Number.isFinite(r.days)) return <text key={i} x={4} y={y + 18} className="fill-foreground text-[11px] font-semibold">{r.title}</text>;
           let s = diffDays(min, r.start);
           let w = r.days;
           if (preview?.row === r) { if (preview.mode === "move") s += preview.delta; else w = Math.max(1, w + preview.delta); }

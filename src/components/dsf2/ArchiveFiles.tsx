@@ -7,7 +7,7 @@ import { addArchiveFile, listArchiveFiles, removeArchiveFile, type ArchiveFileRe
 
 export function useArchiveFiles() {
   const [files, setFiles] = useState<ArchiveFileRec[]>([]);
-  const reload = () => void listArchiveFiles().then(setFiles);
+  const reload = () => void listArchiveFiles().then(setFiles).catch((e: unknown) => toast.error("Impossibile leggere gli archivi", { description: e instanceof Error ? e.message : String(e) }));
   useEffect(reload, []);
   return { files, reload };
 }

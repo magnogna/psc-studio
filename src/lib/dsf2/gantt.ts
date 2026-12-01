@@ -14,7 +14,31 @@ export interface GanttRow {
 export function parseIt(d: string | null): Date | null {
   const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(d ?? "");
   if (!m) return null;
-  return new Date(Date.UTC(Number(m[3]), Number(m[2]) - 1, Number(m[1])));
+  const day = Number(m[1]);
+  const month = Number(m[2]);
+  const year = Number(m[3]);
+  if (year < 1 || month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
+  date.setUTCHours(0, 0, 0, 0);
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day ? date : null;
+}
+export function parseDuration(value: string | null): number | null {
+  if (value === null) return 1;
+  if (!/^\d+$/.test(value)) return null;
+  const days = Number(value);
+  return Number.isSafeInteger(days) && days >= 1 ? days : null;
+}
+export function setGanttStart(task: Element, iso: string) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  const value = m ? `${m[3]}/${m[2]}/${m[1]}` : "";
+  if (!parseIt(value)) throw new Error("Data non valida: usa una data esistente.");
+  task.setAttribute("DtInizio", value);
+}
+export function setGanttDuration(task: Element, value: string) {
+  const days = parseDuration(value);
+  if (days === null) throw new Error("Durata non valida: usa un numero intero positivo.");
+  task.setAttribute("Durata", String(days));
 }
 export function fmtIt(d: Date) {
   const p = (n: number) => String(n).padStart(2, "0");
@@ -47,7 +71,7 @@ export function ganttRows(): { id: number; rows: GanttRow[] } | null {
         folder: lav.getAttribute("IsCartella") === "true",
         depth: depthOf(lav),
         start: parseIt(task?.getAttribute("DtInizio") ?? null),
-        days: Math.max(1, Number(task?.getAttribute("Durata") ?? 1) || 1),
+        days: parseDuration(task?.getAttribute("Durata") ?? null) ?? Number.NaN,
         color: task?.getAttribute("Colore") || "",
       };
     });

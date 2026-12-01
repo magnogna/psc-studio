@@ -7,7 +7,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { HIDDEN_ATTRS, attrLabel } from "@/lib/dsf2/catalog";
-import { isRtf, rtfToText, textToRtf } from "@/lib/dsf2/rtf";
+import { editedRtf, isRtf, rtfToText } from "@/lib/dsf2/rtf";
+import { parseIt } from "@/lib/dsf2/gantt";
 import { mutate } from "@/lib/dsf2/store";
 import { addToArchive, KIND_FOR_TAG, listArchive, type ArchiveEntry } from "@/lib/archive";
 
@@ -120,7 +121,15 @@ function TextField({ id, el, name, label }: { id: number; el: Element; name: str
         className="mt-1 h-8"
         value={val}
         onChange={(e) => setVal(e.target.value)}
-        onBlur={() => { if (val !== el.getAttribute(name)) mutate(id, () => el.setAttribute(name, val)); }}
+        onBlur={() => {
+          if (val === el.getAttribute(name)) return;
+          if ((/^\d{2}\/\d{2}\/\d{4}$/.test(v) || ["DtInizio", "DtInzLa", "DFinLa"].includes(name)) && val && !parseIt(val)) {
+            toast.error("Data non valida", { description: "La modifica non è stata applicata. Inserisci una data esistente nel formato gg/mm/aaaa." });
+            setVal(v);
+            return;
+          }
+          mutate(id, () => el.setAttribute(name, val));
+        }}
       />
     </label>
   );
@@ -134,11 +143,16 @@ function RtfField({ id, el, name }: { id: number; el: Element; name: string }) {
   return (
     <label className="block">
       <span className="text-xs text-muted-foreground">{attrLabel(name)}{isRtf(raw) && " · testo formattato"}</span>
+      {isRtf(raw) && <span className="mt-1 block text-xs text-destructive">Modificare questo testo sostituisce la formattazione originale (grassetti, tabelle e stili). Verrà richiesta conferma.</span>}
       <Textarea
         className="mt-1 min-h-28 font-sans text-sm leading-relaxed"
         value={val}
         onChange={(e) => setVal(e.target.value)}
-        onBlur={() => { if (val !== initial) mutate(id, () => el.setAttribute(name, val.trim() ? textToRtf(val) : "")); }}
+        onBlur={() => {
+          const next = editedRtf(raw, val, () => window.confirm("La modifica perderà la formattazione originale di questo testo. Vuoi applicarla comunque?"));
+          if (next !== raw) mutate(id, () => el.setAttribute(name, next));
+          else if (val !== initial) setVal(initial);
+        }}
       />
     </label>
   );

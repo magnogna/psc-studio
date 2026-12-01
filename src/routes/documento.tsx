@@ -2,7 +2,7 @@ import { createFileRoute, Link, Outlet, useNavigate } from "@tanstack/react-rout
 import { BarChart3, FileDown, HardHat, Library, Printer, ShieldAlert, X, LayoutDashboard } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { GROUPS, TAG_GROUP } from "@/lib/dsf2/catalog";
-import { closeFile, useAutoRestore } from "@/lib/dsf2/store";
+import { closeFile, flushDraft, useAutoRestore } from "@/lib/dsf2/store";
 import { saveDsf2 } from "@/components/dsf2/actions";
 
 export const Route = createFileRoute("/documento")({
@@ -21,7 +21,7 @@ const linkCls = "block rounded px-2 py-1.5 text-sm text-sidebar-foreground/80 ho
 const activeCls = "bg-sidebar-accent text-sidebar-accent-foreground font-medium";
 
 function DocLayout() {
-  const { file, ready, dirty } = useAutoRestore();
+  const { file, ready, dirty, draftError, draftStatus } = useAutoRestore();
   const navigate = useNavigate();
   if (!file && !ready) return <p className="p-8 text-sm text-muted-foreground">Caricamento…</p>;
   if (!file) {
@@ -38,7 +38,7 @@ function DocLayout() {
       <aside className="no-print bg-sidebar text-sidebar-foreground md:sticky md:top-0 md:h-screen md:w-64 md:shrink-0 md:overflow-y-auto">
         <div className="flex items-center justify-between border-b border-sidebar-border px-4 py-3">
           <Link to="/" className="flex items-center gap-2 font-semibold"><HardHat className="h-4 w-4 text-sidebar-primary" /> Cantiere PSC</Link>
-          <button aria-label="Chiudi documento" className="opacity-70 hover:opacity-100" onClick={() => { closeFile(); void navigate({ to: "/" }); }}><X className="h-4 w-4" /></button>
+          <Button variant="ghost" size="icon" aria-label="Chiudi documento" onClick={async () => { if (await closeFile()) void navigate({ to: "/" }); }}><X className="h-4 w-4" /></Button>
         </div>
         <nav className="max-h-[45vh] overflow-y-auto px-2 py-3 md:max-h-none">
           <Link to="/documento" activeOptions={{ exact: true }} className={linkCls} activeProps={{ className: activeCls }}><LayoutDashboard className="mr-1.5 inline h-3.5 w-3.5" />Riepilogo</Link>
@@ -75,6 +75,14 @@ function DocLayout() {
           <Button size="sm" onClick={() => saveDsf2(file.name)}><FileDown className="h-4 w-4" />Salva .dsf2</Button>
         </div>
         <div className="mx-auto max-w-5xl px-4 py-6 md:px-8">
+          {file.issues.length > 0 && <div role="alert" className="mb-4 border-l-2 border-destructive pl-3 text-sm text-destructive">
+            <p>File letto parzialmente: {file.issues.length} sezioni non leggibili. I dati originali restano nel file, ma non sono disponibili per modifica o stampa.</p>
+            <ul>{file.issues.map((issue, i) => <li key={i}>Settore {issue.sector}: {issue.reason}</li>)}</ul>
+          </div>}
+          <div className="no-print mb-4 text-xs text-muted-foreground">
+            {draftStatus === "saved" ? "Bozza salvata nel browser" : draftStatus === "saving" ? "Salvataggio bozza in corso…" : draftStatus === "pending" ? "Modifiche in attesa di salvataggio…" : ""}
+            {draftError && <div role="alert" className="mt-2 text-sm text-destructive">{draftError}. Salva il file .dsf2 per conservare le modifiche. <Button size="sm" variant="outline" onClick={() => void flushDraft()}>Riprova salvataggio bozza</Button></div>}
+          </div>
           <Outlet />
         </div>
       </div>

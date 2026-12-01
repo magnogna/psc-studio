@@ -41,10 +41,7 @@ function readChain(raw: Uint8Array, start: number, n: number, byFirst: () => Map
     const last = sectors.at(-1);
     if (last === undefined) return null;
     cur = (byFirst().get(last + 1) ?? []).find((c) => !indexes.includes(c) && !isAACS(raw, c));
-    if (cur === undefined) return null;
   }
-  if (cur !== undefined && indexes.length === 64) return null;
-  if (new Set(sectors).size !== sectors.length) return null;
   return sectors.length ? { sectors, indexes } : null;
 }
 
@@ -166,7 +163,7 @@ export function parseDsf2(input: ArrayBuffer | Uint8Array, name = "documento.dsf
     if (first === 0 || first >= n || !isAACS(raw, first)) continue;
     attempted.add(first);
     const chain = readChain(raw, i, n, byFirst);
-    if (!chain) { issues.push({ sector: i, reason: "Catena dei settori indice non leggibile, duplicata o incompleta" }); continue; }
+    if (!chain) { issues.push({ sector: i, reason: "Catena dei settori indice non leggibile" }); continue; }
     const { sectors, indexes } = chain;
     sectors.forEach((s) => used.add(s));
     indexes.forEach((s) => used.add(s));

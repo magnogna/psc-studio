@@ -9,6 +9,13 @@ const SKIP_DEST = new Set(["fonttbl", "colortbl", "stylesheet", "info", "pict", 
 
 export const isRtf = (s: string | null | undefined) => !!s && s.trimStart().startsWith("{\\rtf");
 
+/** Keep the original bytes on an unchanged field or a refused conversion. */
+export function editedRtf(raw: string, text: string, acceptLoss: () => boolean): string {
+  if (text === rtfToText(raw)) return raw;
+  if (isRtf(raw) && !acceptLoss()) return raw;
+  return text.trim() ? textToRtf(text) : "";
+}
+
 /** Converte RTF in testo semplice (paragrafi separati da \n). */
 export function rtfToText(rtf: string): string {
   if (!isRtf(rtf)) return rtf;

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { FileUp, History, HardHat, Library, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { loadFile, readDraftInfo, restoreDraft } from "@/lib/dsf2/store";
+import { loadFile, readDraftInfo, restoreDraft, useDoc } from "@/lib/dsf2/store";
 import { blankFromTemplate } from "@/lib/dsf2/template";
 
 export const Route = createFileRoute("/")({
@@ -24,6 +24,7 @@ function Home() {
   const tplInput = useRef<HTMLInputElement>(null);
   const [drag, setDrag] = useState(false);
   const [draft, setDraft] = useState<{ name: string; at: number } | null>(null);
+  const { draftError } = useDoc();
 
   useEffect(() => {
     void readDraftInfo().then(setDraft);
@@ -37,6 +38,7 @@ function Home() {
       toast.success(asTemplate ? "Nuovo documento creato dal modello" : `Aperto ${f.name}`, {
         description: `${file.sections.filter((s) => s.kind === "xml").length} sezioni lette`,
       });
+      if (file.issues.length) toast.warning("File letto parzialmente", { description: "Consulta il resoconto delle sezioni non leggibili nel documento." });
       void navigate({ to: "/documento" });
     } catch (e) {
       toast.error("Impossibile aprire il file", { description: e instanceof Error ? e.message : String(e) });
@@ -87,6 +89,7 @@ function Home() {
           </div>
           <div className="rounded-lg border border-border bg-card p-4">
             <p className="flex items-center gap-1.5 font-medium"><History className="h-4 w-4" /> Bozza salvata</p>
+            {draftError && <p role="alert" className="mt-2 text-sm text-destructive">{draftError}. Non è possibile confermare la disponibilità della bozza.</p>}
             {draft ? (
               <>
                 <p className="mt-1 text-sm text-muted-foreground">{draft.name} · {new Date(draft.at).toLocaleString("it-IT")}</p>

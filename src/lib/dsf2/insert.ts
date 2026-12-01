@@ -1,7 +1,7 @@
 import { get, set } from "idb-keyval";
 import { parseDsf2, type Dsf2File } from "./container";
 import { parseSectionXml } from "./xml";
-import { getDoc, mutate, sectionByTag } from "./store";
+import { getDoc, mutateSections, sectionByTag } from "./store";
 
 export interface ArchiveFileRec { id: string; name: string; raw: Uint8Array; addedAt: number }
 const KEY = "certus-archive-files";
@@ -47,19 +47,35 @@ const items = (root: Element) => Array.from(root.firstElementChild?.children ?? 
  * nel documento aperto, assegnando nuovi identificativi.
  */
 export function insertFromArchive(src: ArchiveSource, tag: string, el: Element): number {
+  if (src.file.issues.length) throw new Error("Archivio letto solo parzialmente: inserimento bloccato per evitare copie incomplete.");
   const tags = LINKED.includes(tag) ? LINKED : [tag];
   // indice archivio: "TpPrnt:IdPrnt" -> elementi figli
   const children = new Map<string, { tag: string; el: Element }[]>();
+  const identities = new Map<string, Element>();
+  const keyOf = (item: Element) => `${item.getAttribute("Tp")}:${item.getAttribute("IdND")}`;
   for (const t of tags) {
     const r = archiveRoot(src, t);
     if (!r) continue;
     for (const it of items(r)) {
+      const tp = it.getAttribute("Tp");
+      const id = it.getAttribute("IdND");
+      if (!tp || !id || !/^\d+$/.test(tp) || !/^\d+$/.test(id)) throw new Error(`Identificativo non valido in ${t}`);
+      const identity = keyOf(it);
+      if (identities.has(identity)) throw new Error(`Identificativo duplicato nell'archivio: ${identity}`);
+      identities.set(identity, it);
+      if (it.getAttribute("IsRoot") === "true") continue;
       const k = `${it.getAttribute("TpPrnt")}:${it.getAttribute("IdPrnt")}`;
       if (it.getAttribute("TpPrnt") === "0") continue;
       const list = children.get(k) ?? [];
       list.push({ tag: t, el: it });
       children.set(k, list);
     }
+  }
+  if (identities.get(keyOf(el)) !== el || !items(archiveRoot(src, tag) ?? el).includes(el)) throw new Error("Elemento non appartenente alla sezione selezionata.");
+  for (const it of identities.values()) {
+    if (it.getAttribute("IsRoot") === "true" || it.getAttribute("TpPrnt") === "0") continue;
+    const parent = `${it.getAttribute("TpPrnt")}:${it.getAttribute("IdPrnt")}`;
+    if (!identities.has(parent)) throw new Error(`Riferimento padre non trovato: ${parent}`);
   }
   // stato dei target
   const targets = new Map<string, { id: number; coll: Element; next: number }>();
@@ -71,7 +87,14 @@ export function insertFromArchive(src: ArchiveSource, tag: string, el: Element):
     const coll = root?.firstElementChild;
     if (!sec || !coll) return null;
     let max = Number(coll.getAttribute("CountId") ?? 0);
-    for (const it of Array.from(coll.children)) max = Math.max(max, Number(it.getAttribute("IdND") ?? 0));
+    const ids = new Set<string>();
+    for (const it of Array.from(coll.children)) {
+      const id = it.getAttribute("IdND");
+      if (!id || !/^\d+$/.test(id) || ids.has(id)) throw new Error(`Identificativi di destinazione non validi in ${t}`);
+      ids.add(id);
+      max = Math.max(max, Number(id));
+    }
+    if (!Number.isSafeInteger(max) || max < 0 || max >= Number.MAX_SAFE_INTEGER) throw new Error(`Contatore non valido in ${t}`);
     x = { id: sec.id, coll, next: max + 1 };
     targets.set(t, x);
     return x;
@@ -80,31 +103,52 @@ export function insertFromArchive(src: ArchiveSource, tag: string, el: Element):
   const main = target(tag);
   if (!main) throw new Error("Il documento aperto non ha questa sezione.");
   const rootItem = Array.from(main.coll.children).find((e) => e.getAttribute("IsRoot") === "true");
-  let count = 0;
-  const touched = new Set<number>();
-
-  const copy = (t: string, srcEl: Element, parentId: string, parentTp: string) => {
+  if (!rootItem?.getAttribute("Tp") || !rootItem.getAttribute("IdND")) throw new Error("Radice della sezione di destinazione non valida.");
+  // Validate/prepare all clones without touching the live destination DOMs.
+  const plan: { coll: Element; nodes: Node[] }[] = [];
+  const active = new Set<string>();
+  const visited = new Set<string>();
+  type Work = { tag: string; el: Element; parentId: string; parentTp: string; exit?: boolean };
+  const stack: Work[] = [{ tag, el, parentId: rootItem.getAttribute("IdND") ?? "", parentTp: rootItem.getAttribute("Tp") ?? "" }];
+  while (stack.length) {
+    const work = stack.pop();
+    if (!work) break;
+    const identity = keyOf(work.el);
+    if (work.exit) { active.delete(identity); continue; }
+    if (active.has(identity)) throw new Error(`Riferimento circolare nell'archivio: ${identity}`);
+    if (visited.has(identity)) throw new Error(`Riferimento ripetuto nell'archivio: ${identity}`);
+    visited.add(identity);
+    active.add(identity);
+    const { tag: t, el: srcEl, parentId, parentTp } = work;
     const tg = target(t);
-    if (!tg) return;
+    if (!tg) throw new Error(`Sezione di destinazione mancante: ${t}`);
+    if (!Number.isSafeInteger(tg.next + 1)) throw new Error(`Identificativi esauriti in ${t}`);
     const clone = tg.coll.ownerDocument.importNode(srcEl, true) as Element;
     const newId = String(tg.next++);
     clone.setAttribute("IdND", newId);
     clone.setAttribute("IdPrnt", parentId);
     clone.setAttribute("TpPrnt", parentTp);
     clone.setAttribute("IsRoot", "false");
-    tg.coll.appendChild(tg.coll.ownerDocument.createTextNode("\t\t"));
-    tg.coll.appendChild(clone);
-    tg.coll.appendChild(tg.coll.ownerDocument.createTextNode("\r\n"));
-    tg.coll.setAttribute("CountId", String(tg.next));
-    touched.add(tg.id);
-    count++;
+    plan.push({ coll: tg.coll, nodes: [tg.coll.ownerDocument.createTextNode("\t\t"), clone, tg.coll.ownerDocument.createTextNode("\r\n")] });
+    stack.push({ ...work, exit: true });
     const kids = children.get(`${srcEl.getAttribute("Tp")}:${srcEl.getAttribute("IdND")}`) ?? [];
-    for (const k of kids) copy(k.tag, k.el, newId, srcEl.getAttribute("Tp") ?? "0");
-  };
-
-  copy(tag, el, rootItem?.getAttribute("IdND") ?? "1", rootItem ? rootItem.getAttribute("Tp") ?? "0" : "0");
-  for (const id of touched) mutate(id, () => {});
-  return count;
+    for (const k of [...kids].reverse()) stack.push({ ...k, parentId: newId, parentTp: srcEl.getAttribute("Tp") ?? "0" });
+  }
+  const counters = [...targets.values()].map((tg) => ({ ...tg, before: tg.coll.getAttribute("CountId") }));
+  mutateSections(counters.map((tg) => tg.id), () => {
+    try {
+      for (const entry of plan) for (const node of entry.nodes) entry.coll.appendChild(node);
+      for (const tg of counters) tg.coll.setAttribute("CountId", String(tg.next));
+    } catch (error) {
+      for (const entry of plan) for (const node of entry.nodes) if (node.parentNode === entry.coll) entry.coll.removeChild(node);
+      for (const tg of counters) {
+        if (tg.before === null) tg.coll.removeAttribute("CountId");
+        else tg.coll.setAttribute("CountId", tg.before);
+      }
+      throw error;
+    }
+  });
+  return plan.length;
 }
 
 /** Figli diretti (stessa sezione) di un elemento dell'archivio, per la navigazione ad albero. */

@@ -19,8 +19,9 @@ function InsertPage() {
   const { file } = useDoc();
   const [fileId, setFileId] = useState("");
   const rec = files.find((f) => f.id === fileId);
-  const src = useMemo(() => { try { return rec ? openArchive(rec) : null; } catch { return null; } }, [rec]);
-  const sections = useMemo(() => src?.file.sections.filter((s) => s.kind === "xml" && (s.originalXml!.match(/<Item/g)?.length ?? 0) > 3 && file?.sections.some((t) => t.rootTag === s.rootTag) && !/Stampe|Styler/.test(s.rootTag)) ?? [], [src, file]);
+  const opened = useMemo(() => { try { return { src: rec ? openArchive(rec) : null, error: "" }; } catch (e) { return { src: null, error: e instanceof Error ? e.message : String(e) }; } }, [rec]);
+  const src = opened.src;
+  const sections = useMemo(() => src?.file.sections.filter((s) => s.kind === "xml" && (s.originalXml?.match(/<Item/g)?.length ?? 0) > 3 && file?.sections.some((t) => t.rootTag === s.rootTag) && !/Stampe|Styler/.test(s.rootTag)) ?? [], [src, file]);
   const [tag, setTag] = useState("");
   const [q, setQ] = useState("");
 
@@ -40,6 +41,8 @@ function InsertPage() {
           {sections.map((s) => <Button key={s.id} size="sm" variant={s.rootTag === tag ? "secondary" : "ghost"} onClick={() => setTag(s.rootTag)}>{s.title}</Button>)}
         </div>
       )}
+      {opened.error && <p role="alert" className="text-sm text-destructive">{opened.error}</p>}
+      {src && src.file.issues.length > 0 && <div role="alert" className="text-sm text-destructive">Archivio letto parzialmente: inserimento bloccato.{src.file.issues.map((issue, i) => <p key={i}>Settore {issue.sector}: {issue.reason}</p>)}</div>}
       {src && tag && (
         <>
           <Input placeholder="Cerca nell'archivio…" value={q} onChange={(e) => setQ(e.target.value)} className="max-w-sm" />
