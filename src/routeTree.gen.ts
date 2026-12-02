@@ -10,7 +10,9 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AiAssistantRouteImport } from './routes/ai-assistant'
 import { Route as ArchivioRouteImport } from './routes/archivio'
+import { Route as DocumentiRouteImport } from './routes/documenti'
 import { Route as DocumentoRouteImport } from './routes/documento'
 import { Route as StampaRouteImport } from './routes/stampa'
 import { Route as DocumentoIndexRouteImport } from './routes/documento.index'
@@ -24,9 +26,19 @@ const IndexRoute = IndexRouteImport.update({
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AiAssistantRoute = AiAssistantRouteImport.update({
+  id: '/ai-assistant',
+  path: '/ai-assistant',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ArchivioRoute = ArchivioRouteImport.update({
   id: '/archivio',
   path: '/archivio',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DocumentiRoute = DocumentiRouteImport.update({
+  id: '/documenti',
+  path: '/documenti',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DocumentoRoute = DocumentoRouteImport.update({
@@ -67,7 +79,9 @@ const DocumentoSezioneIdRoute = DocumentoSezioneIdRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/ai-assistant': typeof AiAssistantRoute
   '/archivio': typeof ArchivioRoute
+  '/documenti': typeof DocumentiRoute
   '/documento': typeof DocumentoRouteWithChildren
   '/stampa': typeof StampaRoute
   '/documento/gantt': typeof DocumentoGanttRoute
@@ -78,7 +92,9 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/ai-assistant': typeof AiAssistantRoute
   '/archivio': typeof ArchivioRoute
+  '/documenti': typeof DocumentiRoute
   '/stampa': typeof StampaRoute
   '/documento/gantt': typeof DocumentoGanttRoute
   '/documento/inserisci': typeof DocumentoInserisciRoute
@@ -89,7 +105,9 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/ai-assistant': typeof AiAssistantRoute
   '/archivio': typeof ArchivioRoute
+  '/documenti': typeof DocumentiRoute
   '/documento': typeof DocumentoRouteWithChildren
   '/stampa': typeof StampaRoute
   '/documento/gantt': typeof DocumentoGanttRoute
@@ -102,7 +120,9 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/ai-assistant'
     | '/archivio'
+    | '/documenti'
     | '/documento'
     | '/stampa'
     | '/documento/gantt'
@@ -113,7 +133,9 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/ai-assistant'
     | '/archivio'
+    | '/documenti'
     | '/stampa'
     | '/documento/gantt'
     | '/documento/inserisci'
@@ -123,7 +145,9 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/ai-assistant'
     | '/archivio'
+    | '/documenti'
     | '/documento'
     | '/stampa'
     | '/documento/gantt'
@@ -135,7 +159,9 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AiAssistantRoute: typeof AiAssistantRoute
   ArchivioRoute: typeof ArchivioRoute
+  DocumentiRoute: typeof DocumentiRoute
   DocumentoRoute: typeof DocumentoRouteWithChildren
   StampaRoute: typeof StampaRoute
 }
@@ -149,11 +175,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/ai-assistant': {
+      id: '/ai-assistant'
+      path: '/ai-assistant'
+      fullPath: '/ai-assistant'
+      preLoaderRoute: typeof AiAssistantRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/archivio': {
       id: '/archivio'
       path: '/archivio'
       fullPath: '/archivio'
       preLoaderRoute: typeof ArchivioRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/documenti': {
+      id: '/documenti'
+      path: '/documenti'
+      fullPath: '/documenti'
+      preLoaderRoute: typeof DocumentiRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/documento': {
@@ -230,7 +270,9 @@ const DocumentoRouteWithChildren = DocumentoRoute._addFileChildren(
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AiAssistantRoute: AiAssistantRoute,
   ArchivioRoute: ArchivioRoute,
+  DocumentiRoute: DocumentiRoute,
   DocumentoRoute: DocumentoRouteWithChildren,
   StampaRoute: StampaRoute,
 }

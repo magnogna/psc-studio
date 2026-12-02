@@ -338,23 +338,37 @@ Se una fonte non è verificabile, il sistema lo segnala esplicitamente.
 
 ## 11. File da creare (FASE 4B+)
 
-I seguenti file sono previsti per le fasi di implementazione successive (4B, 4C, 4D), non per questa fase:
+I seguenti file sono stati implementati nella FASE 4B:
 
 ```
 src/lib/ai/types.ts
 src/lib/ai/ai-config.ts
-src/lib/ai/ai-session.ts
 src/lib/ai/index.ts
+src/lib/ai/errors/ai-errors.ts
+src/lib/ai/errors/error-normalizer.ts
+src/lib/ai/openrouter/openrouter-types.ts
+src/lib/ai/openrouter/openrouter-errors.ts
 src/lib/ai/openrouter/openrouter-client.ts
-src/lib/ai/openrouter/models-service.ts
-src/lib/ai/openrouter/types.ts
+src/lib/ai/openrouter/openrouter-models.ts
+src/lib/ai/openrouter/openrouter-response.ts
+src/lib/ai/credentials/credential-provider.ts
+src/lib/ai/credentials/memory-credential-provider.ts
+src/lib/ai/services/connection-service.ts
+src/lib/ai/services/models-service.ts
+src/lib/ai/services/completion-service.ts
+src/lib/ai/validators/model-validator.ts
+```
+
+I seguenti file sono previsti per le fasi successive (4C, 4D), non per questa fase:
+
+```
+src/lib/ai/ai-session.ts
 src/lib/ai/context/context-builder.ts
 src/lib/ai/context/context-filter.ts
 src/lib/ai/prompts/*.ts
 src/lib/ai/generators/*.ts
 src/lib/ai/validators/ai-output-validator.ts
 src/lib/ai/approval/*.ts
-src/lib/ai/errors/ai-errors.ts
 ```
 
 Documentazione correlata:
@@ -362,6 +376,10 @@ Documentazione correlata:
 - `docs/AI-PRIVACY-SECURITY.md`
 - `docs/AI-APPROVAL-WORKFLOW.md`
 - `docs/AI-OPENROUTER-INTEGRATION.md`
+- `docs/OPENROUTER-IMPLEMENTATION.md`
+- `docs/OPENROUTER-MODELS.md`
+- `docs/OPENROUTER-SECURITY.md`
+- `docs/OPENROUTER-TROUBLESHOOTING.md`
 
 ---
 
