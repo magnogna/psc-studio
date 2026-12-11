@@ -46,15 +46,6 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { HardHat } from "lucide-react";
 import { toast } from "sonner";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogOverlay,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
   PrivacyConsentDialog,
 } from "@/components/ai/PrivacyConsentDialog";
 
@@ -75,7 +66,6 @@ function AIAssistantPage() {
   const [error, setError] = React.useState<string | null>(null);
   const [privacyDialogOpen, setPrivacyDialogOpen] = React.useState(false);
   const [contextToSend, setContextToSend] = React.useState("");
-  const [privacyConsented, setPrivacyConsented] = React.useState(false);
 
   // Initialize services
   const config = React.useMemo(() => createAIConfig(), []);
@@ -113,7 +103,6 @@ function AIAssistantPage() {
   };
 
   const handlePrivacyConfirm = async (contextToSend: string) => {
-    setPrivacyConsented(true);
     setPrivacyDialogOpen(false);
     setAnalyzing(true);
 
@@ -136,7 +125,7 @@ function AIAssistantPage() {
     const cp = phaseSelectionManager.getCheckpoint();
     if (cp && cp.canProceed()) {
       phaseSelectionManager.approve();
-      pipelineManager.completeStep("phase-selection", cp);
+      pipelineManager.passCheckpoint("phase-selection");
       pipelineManager.startStep("risk-generation");
       setActiveTab("risks");
       toast.success("Fasi approvate. Puoi procedere alla generazione dei rischi.");
@@ -339,69 +328,22 @@ function AIAssistantPage() {
       </div>
 
       {/* Privacy Consent Dialog */}
-      <Dialog open={privacyDialogOpen} onOpenChange={setPrivacyDialogOpen} modal>
-        <DialogOverlay />
-        <DialogContent className="max-w-2xl">
-          <DialogHeader>
-            <DialogTitle>Consenso trasmissione dati a OpenRouter</DialogTitle>
-            <DialogDescription>
-              Prima di inviare dati a OpenRouter per l'operazione selezionata, verifica cosa verrà trasmesso.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogContent>
-            <div className="space-y-4">
-              <div className="bg-muted/50 p-3 rounded-md">
-                <p className="text-xs font-semibold text-muted-foreground mb-1">Operazione richiesta</p>
-                <p className="text-sm">Interpretazione dell'intervento</p>
-              </div>
-
-              <div className="bg-muted/50 p-3 rounded-md">
-                <p className="text-xs font-semibold text-muted-foreground mb-1">Modello AI</p>
-                <p className="text-sm">{credentialProvider.getState().hasKey ? "Modello selezionato" : "Nessun modello"}</p>
-              </div>
-
-              <div className="bg-blue-50 border border-blue-100 rounded-md p-3">
-                <p className="text-xs font-semibold text-blue-800 mb-1">
-                  Dati che verranno trasmessi
-                </p>
-                <Textarea
-                  value={contextToSend}
-                  onChange={(e) => setContextToSend(e.target.value)}
-                  className="mt-2 w-full text-sm bg-white/50 border border-blue-200 rounded"
-                  rows={6}
-                />
-              </div>
-
-              <div className="bg-green-50 border border-green-100 rounded-md p-3">
-                <p className="text-xs font-semibold text-green-800 mb-1">
-                  Dati esclusi dalla trasmissione
-                </p>
-                <ul className="text-sm text-green-700 space-y-1 list-disc list-inside">
-                  <li>Nominativi di committenti e responsabili</li>
-                  <li>Codici fiscali e Partite IVA</li>
-                  <li>Numeri di telefono e indirizzi e-mail</li>
-                  <li>Indirizzi privati e indirizzi di cantiere</li>
-                  <li>Firme e documenti personali</li>
-                </ul>
-              </div>
-            </div>
-          </DialogContent>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setPrivacyDialogOpen(false)}>
-              Annulla
-            </Button>
-            <Button
-              variant="primary"
-              onClick={handlePrivacyConfirm}
-              disabled={!privacyConsented}
-            >
-              {privacyConsented ? "Conferma e invia" : "Ho letto e confermo l'invio"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <PrivacyConsentDialog
+        isOpen={privacyDialogOpen}
+        onClose={() => setPrivacyDialogOpen(false)}
+        onConfirm={handlePrivacyConfirm}
+        operation="Interpretazione dell'intervento"
+        modelName={credentialProvider.getState().hasKey ? "Modello selezionato" : "Nessun modello"}
+        contextToSend={contextToSend}
+        excludedData={[
+          "Nominativi di committenti e responsabili",
+          "Codici fiscali e Partite IVA",
+          "Numeri di telefono e indirizzi e-mail",
+          "Indirizzi privati e indirizzi di cantiere",
+          "Firme e documenti personali",
+        ]}
+        onContextChange={(context) => setContextToSend(context)}
+      />
     </main>
   );
 }
-
-import { Textarea } from "@/components/ui/textarea";

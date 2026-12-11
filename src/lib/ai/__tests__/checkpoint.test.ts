@@ -79,11 +79,20 @@ describe("Checkpoint obbligatorio - fase-selection", () => {
         description: "Descrizione fase A",
         phaseType: "edilizia",
         source: "ai",
-        workOperations: [],
-        selected: false,
+        workOperations: [
+          {
+            id: "wo-1",
+            name: "Lavorazione A",
+            description: "Descrizione lavorazione A",
+            source: "ai",
+            selected: true,
+          },
+        ],
+        selected: true,
       },
     ]);
 
+    manager.togglePhase("phase-1");
     const approved = manager.approve();
     expect(approved.status).toBe("approved");
     expect(approved.approvedAt).toBeDefined();
@@ -118,11 +127,20 @@ describe("Checkpoint obbligatorio - fase-selection", () => {
         description: "Descrizione fase A",
         phaseType: "edilizia",
         source: "ai",
-        workOperations: [],
-        selected: false,
+        workOperations: [
+          {
+            id: "wo-1",
+            name: "Lavorazione A",
+            description: "Descrizione lavorazione A",
+            source: "ai",
+            selected: true,
+          },
+        ],
+        selected: true,
       },
     ]);
 
+    manager.togglePhase("phase-1");
     manager.approve();
     expect(manager.canProceed()).toBe(true);
 

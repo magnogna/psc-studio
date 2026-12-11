@@ -81,10 +81,23 @@ export class PhaseSelectionManager {
   }
 
   /**
+   * Se una modifica avviene dopo l'approvazione, il checkpoint viene
+   * riaperto e l'approvazione viene invalidata.
+   */
+  private requireReopenIfApproved(): void {
+    if (this.checkpoint && this.checkpoint.status === "approved") {
+      this.checkpoint.status = "open";
+      this.checkpoint.approvedAt = null;
+      this.checkpoint.userModifications = true;
+    }
+  }
+
+  /**
    * Seleziona o deseleziona una fase.
    */
   togglePhase(phaseId: string): void {
     if (!this.checkpoint) throw new Error("Nessun checkpoint attivo");
+    this.requireReopenIfApproved();
     const phase = this.checkpoint.phases.find((p) => p.id === phaseId);
     if (!phase) throw new Error(`Fase non trovata: ${phaseId}`);
     phase.selected = !phase.selected;
@@ -97,6 +110,7 @@ export class PhaseSelectionManager {
    */
   toggleWorkOperation(phaseId: string, workOpId: string): void {
     if (!this.checkpoint) throw new Error("Nessun checkpoint attivo");
+    this.requireReopenIfApproved();
     const phase = this.checkpoint.phases.find((p) => p.id === phaseId);
     if (!phase) throw new Error(`Fase non trovata: ${phaseId}`);
     const wo = phase.workOperations.find((w) => w.id === workOpId);
@@ -111,6 +125,7 @@ export class PhaseSelectionManager {
    */
   editPhaseDescription(phaseId: string, description: string): void {
     if (!this.checkpoint) throw new Error("Nessun checkpoint attivo");
+    this.requireReopenIfApproved();
     const phase = this.checkpoint.phases.find((p) => p.id === phaseId);
     if (!phase) throw new Error(`Fase non trovata: ${phaseId}`);
     phase.description = description;
@@ -123,6 +138,7 @@ export class PhaseSelectionManager {
    */
   editWorkOperationDescription(phaseId: string, workOpId: string, description: string): void {
     if (!this.checkpoint) throw new Error("Nessun checkpoint attivo");
+    this.requireReopenIfApproved();
     const phase = this.checkpoint.phases.find((p) => p.id === phaseId);
     if (!phase) throw new Error(`Fase non trovata: ${phaseId}`);
     const wo = phase.workOperations.find((w) => w.id === workOpId);
@@ -137,6 +153,7 @@ export class PhaseSelectionManager {
    */
   addPhase(phase: Omit<PhaseProposal, "id" | "selected">): void {
     if (!this.checkpoint) throw new Error("Nessun checkpoint attivo");
+    this.requireReopenIfApproved();
     const newPhase: PhaseProposal = {
       ...phase,
       id: generateUuid(),
@@ -155,6 +172,7 @@ export class PhaseSelectionManager {
     workOp: Omit<WorkOperationProposal, "id" | "selected">
   ): void {
     if (!this.checkpoint) throw new Error("Nessun checkpoint attivo");
+    this.requireReopenIfApproved();
     const phase = this.checkpoint.phases.find((p) => p.id === phaseId);
     if (!phase) throw new Error(`Fase non trovata: ${phaseId}`);
     const newWo: WorkOperationProposal = {
@@ -172,6 +190,7 @@ export class PhaseSelectionManager {
    */
   removePhase(phaseId: string): void {
     if (!this.checkpoint) throw new Error("Nessun checkpoint attivo");
+    this.requireReopenIfApproved();
     const idx = this.checkpoint.phases.findIndex((p) => p.id === phaseId);
     if (idx === -1) throw new Error(`Fase non trovata: ${phaseId}`);
     this.checkpoint.phases.splice(idx, 1);
@@ -184,6 +203,7 @@ export class PhaseSelectionManager {
    */
   removeWorkOperation(phaseId: string, workOpId: string): void {
     if (!this.checkpoint) throw new Error("Nessun checkpoint attivo");
+    this.requireReopenIfApproved();
     const phase = this.checkpoint.phases.find((p) => p.id === phaseId);
     if (!phase) throw new Error(`Fase non trovata: ${phaseId}`);
     const woIdx = phase.workOperations.findIndex((w) => w.id === workOpId);
@@ -198,6 +218,7 @@ export class PhaseSelectionManager {
    */
   reorderPhases(phaseIds: string[]): void {
     if (!this.checkpoint) throw new Error("Nessun checkpoint attivo");
+    this.requireReopenIfApproved();
     const ordered = phaseIds.map((id) => {
       const phase = this.checkpoint.phases.find((p) => p.id === id);
       if (!phase) throw new Error(`Fase non trovata: ${id}`);
@@ -210,12 +231,30 @@ export class PhaseSelectionManager {
 
   /**
    * Approva il checkpoint. Dopo questa operazione la pipeline può procedere.
+   * Richiede che almeno una fase sia selezionata.
    */
   approve(): PhaseSelectionCheckpoint {
     if (!this.checkpoint) throw new Error("Nessun checkpoint attivo");
     if (this.checkpoint.status !== "open") {
       throw new Error("Checkpoint già approvato o rifiutato");
     }
+
+    // Verifica che almeno una fase sia selezionata
+    const selectedPhases = this.checkpoint.phases.filter((p) => p.selected);
+    if (selectedPhases.length === 0) {
+      throw new Error("È necessario selezionare almeno una fase prima dell'approvazione");
+    }
+
+    // Verifica che ogni fase selezionata abbia almeno una lavorazione selezionata
+    for (const phase of selectedPhases) {
+      const selectedWorkOps = phase.workOperations.filter((w) => w.selected);
+      if (selectedWorkOps.length === 0) {
+        throw new Error(
+          `La fase "${phase.name}" deve avere almeno una lavorazione selezionata`
+        );
+      }
+    }
+
     this.checkpoint.status = "approved";
     this.checkpoint.approvedAt = new Date().toISOString();
     this.notify();
@@ -237,10 +276,12 @@ export class PhaseSelectionManager {
 
   /**
    * Riapre un checkpoint già approvato o rifiutato per nuove modifiche.
+   * Qualsiasi modifica dopo l'approvazione invalida l'approvazione.
    */
   reopen(): PhaseSelectionCheckpoint {
     if (!this.checkpoint) throw new Error("Nessun checkpoint attivo");
     this.checkpoint.status = "open";
+    this.checkpoint.approvedAt = null;
     this.checkpoint.userModifications = true;
     this.notify();
     return { ...this.checkpoint };

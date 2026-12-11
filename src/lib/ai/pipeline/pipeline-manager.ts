@@ -16,6 +16,7 @@ import type {
   PipelineConfig,
   PipelineStepId,
   PipelineStep,
+  PipelineStatus,
 } from "./pipeline-types";
 import type { CompletionResult } from "../../types";
 import { AIError } from "../errors/ai-errors";
@@ -117,11 +118,17 @@ export class PipelineManager {
     const currentIdx = stepIds.indexOf(stepId);
     const nextStepId = currentIdx < stepIds.length - 1 ? stepIds[currentIdx + 1] : null;
 
-    let nextStatus = "running";
+    let nextStatus: PipelineStatus = "running";
     let checkpointRequired = false;
     let checkpointPassed = this.state.checkpointPassed;
 
-    if (nextStepId) {
+    // Se il passo completato richiede un checkpoint, non avanzare automaticamente
+    // al passo successivo finché il checkpoint non è superato.
+    if (step.requiresCheckpoint) {
+      checkpointRequired = true;
+      nextStatus = "checkpoint-required";
+      // Rimani sul passo corrente fino a che il checkpoint non è superato
+    } else if (nextStepId) {
       const nextStep = steps.get(nextStepId)!;
       steps.set(nextStepId, { ...nextStep, status: "in-progress" });
 
@@ -136,7 +143,7 @@ export class PipelineManager {
     this.state = {
       ...this.state,
       status: nextStatus,
-      currentStep: nextStepId,
+      currentStep: step.requiresCheckpoint ? stepId : nextStepId ?? null,
       steps,
       checkpointRequired,
       checkpointPassed,
