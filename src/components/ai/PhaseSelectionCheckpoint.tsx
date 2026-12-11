@@ -15,13 +15,19 @@ interface PhaseSelectionCheckpointProps {
   onEditPhaseDescription: (phaseId: string, description: string) => void;
   onEditWorkOperationDescription: (phaseId: string, workOpId: string, description: string) => void;
   onAddPhase: (phase: Omit<PhaseProposal, "id" | "selected">) => void;
-  onAddWorkOperation: (phaseId: string, workOp: Omit<WorkOperationProposal, "id" | "selected">) => void;
+  onAddWorkOperation: (
+    phaseId: string,
+    workOp: Omit<WorkOperationProposal, "id" | "selected">
+  ) => void;
   onRemovePhase: (phaseId: string) => void;
   onRemoveWorkOperation: (phaseId: string, workOpId: string) => void;
   onApprove: () => void;
   onReject: () => void;
   onReopen: () => void;
   status: "open" | "approved" | "rejected";
+  /** Se true, il checkpoint è eleggibile per l'approvazione (almeno una fase e una lavorazione selezionate). */
+  canApprove: boolean;
+  /** Se true, il checkpoint è già stato approvato (la pipeline può procedere). */
   canProceed: boolean;
   analyzing: boolean;
 }
@@ -40,6 +46,7 @@ export function PhaseSelectionCheckpoint({
   onReject,
   onReopen,
   status,
+  canApprove,
   canProceed,
   analyzing,
 }: PhaseSelectionCheckpointProps) {
@@ -67,6 +74,11 @@ export function PhaseSelectionCheckpoint({
     }
   };
 
+  const selectedPhases = phases.filter((p) => p.selected);
+  const phasesWithNoWorkOps = selectedPhases.filter(
+    (p) => p.workOperations.filter((w) => w.selected).length === 0
+  );
+
   return (
     <Card className="mb-4">
       <CardHeader>
@@ -92,13 +104,28 @@ export function PhaseSelectionCheckpoint({
           )}
         </div>
 
+        {/* Validazione: almeno una fase e una lavorazione per fase selezionata */}
+        {status === "open" && selectedPhases.length === 0 && (
+          <div className="rounded-md border border-orange-200 bg-orange-50 p-3 text-orange-800 text-sm">
+            Seleziona almeno una fase per procedere.
+          </div>
+        )}
+        {phasesWithNoWorkOps.length > 0 && (
+          <div className="rounded-md border border-orange-200 bg-orange-50 p-3 text-orange-800 text-sm">
+            Seleziona almeno una lavorazione per:{""}
+            {phasesWithNoWorkOps.map((p) => p.name).join(", ")}.
+          </div>
+        )}
+
         {phases.map((phase) => (
           <Card key={phase.id} className="border-[1px]">
             <CardHeader className="flex items-center justify-between p-3">
               <div className="flex items-center gap-2 cursor-pointer" onClick={() => togglePhaseExpansion(phase.id)}>
                 <Checkbox
+                  id={`phase-${phase.id}`}
                   checked={phase.selected}
                   onCheckedChange={() => onTogglePhase(phase.id)}
+                  aria-label={`Seleziona fase ${phase.name}`}
                 />
                 <span className="font-medium">{phase.name}</span>
                 {phaseSourceBadge(phase.source)}
@@ -106,6 +133,7 @@ export function PhaseSelectionCheckpoint({
               <button
                 onClick={() => onRemovePhase(phase.id)}
                 className="text-xs text-destructive hover:text-destructive/80"
+                aria-label={`Rimuovi fase ${phase.name}`}
               >
                 Rimuovi
               </button>
@@ -116,13 +144,14 @@ export function PhaseSelectionCheckpoint({
               <div className="space-y-3">
                 {/* Descrizione */}
                 <div className="flex items-start gap-2">
-                  <label className="text-xs font-medium text-muted-foreground w-20">
+                  <label htmlField={`desc-${phase.id}`} className="text-xs font-medium text-muted-foreground w-20">
                     Descrizione:
                   </label>
                   {phase.description ? (
                     <span className="text-sm">{phase.description}</span>
                   ) : (
                     <button
+                      id={`add-desc-${phase.id}`}
                       onClick={() => onEditPhaseDescription(phase.id, "")}
                       className="text-xs text-primary underline underline-offset-4 hover:text-primary/80"
                     >
@@ -139,8 +168,10 @@ export function PhaseSelectionCheckpoint({
                   {phase.workOperations.map((wo) => (
                     <div key={wo.id} className="flex items-center gap-2 p-2 rounded-md border border-muted/50 bg-muted/20">
                       <Checkbox
+                        id={`wo-${phase.id}-${wo.id}`}
                         checked={wo.selected}
                         onCheckedChange={() => onToggleWorkOperation(phase.id, wo.id)}
+                        aria-label={`Seleziona lavorazione ${wo.name}`}
                       />
                       <div className="flex-1">
                         <span className="text-sm font-medium">{wo.name}</span>
@@ -149,6 +180,7 @@ export function PhaseSelectionCheckpoint({
                       <button
                         onClick={() => onRemoveWorkOperation(phase.id, wo.id)}
                         className="text-xs text-destructive hover:text-destructive/80"
+                        aria-label={`Rimuovi lavorazione ${wo.name}`}
                       >
                         Rimuovi
                       </button>
@@ -158,6 +190,7 @@ export function PhaseSelectionCheckpoint({
                     <p className="text-xs text-muted-foreground italic">Nessuna lavorazione</p>
                   )}
                   <button
+                    id={`add-wo-${phase.id}`}
                     onClick={() =>
                       onAddWorkOperation(phase.id, {
                         name: "",
@@ -178,9 +211,11 @@ export function PhaseSelectionCheckpoint({
 
         <div className="flex items-center gap-2 mt-4">
           <Button
+            id="add-phase-btn"
             variant="outline"
             size="sm"
-            onClick={() => onAddPhase({ name: "", description: "", source: "user", phaseType: "", workOperations: [], selected: false })}
+            onClick={() =>
+              onAddPhase({ name: "", description: "", source: "user", phaseType: "", workOperations: [], selected: false })}
           >
             Aggiungi fase
           </Button>
@@ -189,12 +224,13 @@ export function PhaseSelectionCheckpoint({
         <div className="flex justify-end gap-2 mt-6">
           {status === "open" ? (
             <>
-              <Button variant="outline" onClick={onReject}>
+              <Button variant="outline" id="reject-btn" onClick={onReject}>
                 Rifiuta
               </Button>
               <Button
+                id="approve-btn"
                 onClick={onApprove}
-                disabled={!canProceed || analyzing}
+                disabled={!canApprove || analyzing}
                 className="bg-primary hover:bg-primary/90"
               >
                 {analyzing ? (
@@ -209,7 +245,7 @@ export function PhaseSelectionCheckpoint({
             </>
           ) : (
             <>
-              <Button variant="outline" onClick={onReopen}>
+              <Button variant="outline" id="reopen-btn" onClick={onReopen}>
                 Riapri modifica
               </Button>
             </>

@@ -298,6 +298,7 @@ describe("Pipeline - blocco checkpoint", () => {
   it("non permette di avviare risk-generation senza checkpoint approvato", () => {
     const pipeline = new PipelineManager({});
     pipeline.start();
+    pipeline.startStep("brief");
     pipeline.completeStep("brief");
 
     // Il passo phase-selection richiede checkpoint
@@ -312,6 +313,7 @@ describe("Pipeline - blocco checkpoint", () => {
   it("permette di avviare risk-generation dopo checkpoint approvato", () => {
     const pipeline = new PipelineManager({});
     pipeline.start();
+    pipeline.startStep("brief");
     pipeline.completeStep("brief");
     pipeline.startStep("phase-selection");
     pipeline.completeStep("phase-selection");
@@ -323,6 +325,7 @@ describe("Pipeline - blocco checkpoint", () => {
   it("non permette di saltare il checkpoint", () => {
     const pipeline = new PipelineManager({});
     pipeline.start();
+    pipeline.startStep("brief");
     pipeline.completeStep("brief");
 
     // Non si può passare direttamente a risk-generation senza passare per phase-selection

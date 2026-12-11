@@ -28,20 +28,6 @@ interface PrivacyConsentProps {
   onContextChange: (context: string) => void;
 }
 
-/**
- * Calcola un hash semplice del contenuto per rilevare modifiche
- * al payload dopo che il consenso è stato espresso.
- */
-function hashContent(content: string): string {
-  let hash = 0;
-  for (let i = 0; i < content.length; i++) {
-    const char = content.charCodeAt(i);
-    hash = (hash << 5) - hash + char;
-    hash = hash & hash; // Convert to 32bit integer
-  }
-  return hash.toString();
-}
-
 export function PrivacyConsentDialog({
   isOpen,
   onClose,
@@ -52,40 +38,59 @@ export function PrivacyConsentDialog({
   excludedData,
   onContextChange,
 }: PrivacyConsentProps) {
+  // Consent state is fully scoped to this dialog instance.
+  // It resets whenever the dialog mounts (reopens) or unmounts (closes/cancels).
   const [hasConsented, setHasConsented] = React.useState(false);
-  const [consentedContentHash, setConsentedContentHash] = React.useState<string | null>(null);
+  // Snapshot of the exact payload at consent time, used to detect mutation.
+  const [consentedPayload, setConsentedPayload] = React.useState<string | null>(null);
 
-  // Invalida il consenso se il contenuto viene modificato dopo il consenso
+  // Reset consent when dialog opens/closes (covers close, cancel, reopen).
   React.useEffect(() => {
-    if (hasConsented) {
-      const currentHash = hashContent(contextToSend);
-      if (consentedContentHash !== null && consentedContentHash !== currentHash) {
-        setHasConsented(false);
-        setConsentedContentHash(null);
-      }
+    if (isOpen) {
+      setHasConsented(false);
+      setConsentedPayload(null);
     }
-  }, [contextToSend, hasConsented, consentedContentHash]);
+  }, [isOpen]);
+
+  // Invalidate consent if the payload changes after consent was given.
+  // Uses exact string comparison (not a weak hash) as the identity mechanism.
+  React.useEffect(() => {
+    if (hasConsented && consentedPayload !== null && consentedPayload !== contextToSend) {
+      setHasConsented(false);
+      setConsentedPayload(null);
+    }
+  }, [contextToSend, hasConsented, consentedPayload]);
+
+  const handleConsentChange = (checked: boolean) => {
+    setHasConsented(checked);
+    if (checked) {
+      // Snapshot the exact payload at consent time.
+      setConsentedPayload(contextToSend);
+    } else {
+      setConsentedPayload(null);
+    }
+  };
 
   const handleConfirm = () => {
-    if (!hasConsented) {
-      // Primo clic: l'utente dichiara di aver letto e dà il consenso alla trasmissione
-      setHasConsented(true);
-      setConsentedContentHash(hashContent(contextToSend));
+    if (!hasConsented || !consentedPayload) {
       return;
     }
-    // Secondo clic: effettua la trasmissione
-    onConfirm(contextToSend);
+    // Transmit the exact snapshot that was consented to, not the live (possibly mutated) state.
+    onConfirm(consentedPayload);
     onClose();
   };
 
   const handleContextChange = (next: string) => {
     onContextChange(next);
-    // Se l'utente modifica il payload dopo aver dato il consenso, invalida il consenso
+    // If the user edits the payload after consenting, invalidate the consent.
     if (hasConsented) {
       setHasConsented(false);
-      setConsentedContentHash(null);
+      setConsentedPayload(null);
     }
   };
+
+  const consentInvalidated =
+    hasConsented && consentedPayload !== null && consentedPayload !== contextToSend;
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose} modal>
@@ -115,12 +120,18 @@ export function PrivacyConsentDialog({
             <Textarea
               value={contextToSend}
               onChange={(e) => handleContextChange(e.target.value)}
+              readOnly={hasConsented && !consentInvalidated}
               className="mt-2 w-full text-sm bg-white/50 border border-blue-200 rounded"
               rows={6}
             />
-            {hasConsented && (
+            {consentInvalidated && (
+              <p className="text-xs text-orange-700 mt-1">
+                Il contenuto è stato modificato dopo il consenso. Rivedi e riconferma prima di inviare.
+              </p>
+            )}
+            {hasConsented && !consentInvalidated && (
               <p className="text-xs text-green-700 mt-1">
-                Consenso espresso per questo contenuto. Qualsiasi modifica lo annullerà.
+                Consenso espresso per questo contenuto esatto. Qualsiasi modifica lo annullerà.
               </p>
             )}
           </div>
@@ -135,6 +146,22 @@ export function PrivacyConsentDialog({
               ))}
             </ul>
           </div>
+
+          <div className="bg-muted/50 p-3 rounded-md">
+            <Checkbox
+              id="consent-checkbox"
+              checked={hasConsented}
+              onCheckedChange={handleConsentChange}
+            />
+            <label htmlFor="consent-checkbox" className="text-sm text-foreground ml-2 cursor-pointer">
+              Confermo di aver letto e autorizzo la trasmissione dei dati sopra mostrati a OpenRouter per questa operazione.
+            </label>
+            {hasConsented && !consentInvalidated && (
+              <p className="text-xs text-green-700 mt-1">
+                Consenso registrato. I dati mostrati saranno trasmessi così come appaiono sopra.
+              </p>
+            )}
+          </div>
         </DialogContent>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
@@ -143,9 +170,9 @@ export function PrivacyConsentDialog({
           <Button
             variant="primary"
             onClick={handleConfirm}
-            disabled={!hasConsented}
+            disabled={!hasConsented || consentInvalidated}
           >
-            {hasConsented ? "Conferma e invia" : "Ho letto e confermo l'invio"}
+            {hasConsented && !consentInvalidated ? "Conferma e invia" : "Autorizza e invia"}
           </Button>
         </DialogFooter>
       </DialogContent>

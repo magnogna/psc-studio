@@ -7,8 +7,13 @@
  * necessari per l'operazione richiesta.
  *
  * I dati personali (nominativi, indirizzi, codici fiscali) vengono estratti
- * ma non inclusi nel contesto restituito a meno che non siano esplicitamente
- * richiesti. Il filtraggio finale è delegato a filterProjectContext.
+ * ma vengono filtrati da filterProjectContext prima dell'invio.
+ *
+ * La provenienza di ogni campo è tracciata per distinguere:
+ * - Dati estratti dal progetto PSC aperto (source: "project")
+ * - Dati forniti dall'utente (source: "user")
+ * - Dati derivati dal catalogo condiviso (source: "catalog")
+ * - Interpretazioni generate dall'AI (source: "ai")
  */
 
 import type { ProjectContext, ContextFilterOptions, DEFAULT_CONTEXT_FILTER_OPTIONS } from "./context-types";
@@ -20,6 +25,15 @@ import type { ArchiveData } from "@/lib/archives/types";
  * Viene fornita dal chiamante (tipicamente dallo store DSF2).
  */
 export type GetDocFn = (sectionId: number) => Element | null;
+
+/**
+ * Risultato della costruzione del contesto, inclusa la provenienza dei dati.
+ */
+export interface BuildContextResult {
+  context: ProjectContext | null;
+  provenance: Record<string, "project" | "user" | "catalog" | "ai">;
+  unsupportedExtractions: string[];
+}
 
 /**
  * Estrae un attributo da un elemento XML con fallback.
@@ -37,17 +51,26 @@ function getAttr(el: Element | null, attr: string): string | null {
  * @param getDoc Funzione per recuperare elementi dalle sezioni DSF2
  * @param archives Archivi condivisi disponibili (già caricati)
  * @param options Opzioni di filtro per la minimizzazione dei dati
- * @returns Contesto del progetto o null se nessun documento aperto
+ * @returns Risultato con contesto, provenienza ed eventuali estrazioni non supportate
  */
 export function buildProjectContext(
   file: Dsf2File | null,
   getDoc: GetDocFn,
   archives: ArchiveData[],
   options: Partial<ContextFilterOptions> = {}
-): ProjectContext | null {
-  if (!file) return null;
+): BuildContextResult {
+  if (!file) {
+    return {
+      context: null,
+      provenance: {},
+      unsupportedExtractions: [],
+    };
+  }
 
   const opts = { ...DEFAULT_CONTEXT_FILTER_OPTIONS, ...options };
+
+  const provenance: Record<string, "project" | "user" | "catalog" | "ai"> = {};
+  const unsupportedExtractions: string[] = [];
 
   // Raccogli informazioni dalle sezioni principali del documento
   const sezioneByTag = (tag: string) =>
@@ -68,9 +91,10 @@ export function buildProjectContext(
   const areaSec = sezioneByTag("AreaCantiere");
   const areaEl = areaSec ? getDoc(areaSec.id) : null;
 
-  // Estrae i valori grezzi dal documento. I dati personali (nominativi,
-  // indirizzi, codici fiscali) sono estratti per completezza del contesto
-  // interno ma verranno filtrati da filterProjectContext prima dell'invio.
+  // Estrae i valori grezzi dal documento.
+  // I dati personali (nominativi, indirizzi, codici fiscali) sono estratti
+  // per completezza del contesto interno ma verranno filtrati da
+  // filterProjectContext prima dell'invio.
   const ctx: ProjectContext = {
     projectName: file.name,
     subject: lavoroEl ? getAttr(lavoroEl, "Ogg") : null,
@@ -92,7 +116,7 @@ export function buildProjectContext(
     siteProvince: lavoroEl ? getAttr(lavoroEl, "Prv") : null,
     siteCap: lavoroEl ? getAttr(lavoroEl, "Cap") : null,
     workType: lavoroEl ? getAttr(lavoroEl, "NatOper") : null,
-    workDescription: null, // Richiede analisi delle sezioni descrittive
+    workDescription: null, // Richiede analisi delle sezioni descrittive (vedi extractSectionDescription)
     catalogArchives: archives,
     dsf2Sections: file.sections.map((s) => ({
       id: s.id,
@@ -102,6 +126,35 @@ export function buildProjectContext(
     })),
   };
 
+  // Traccia la provenienza dei campi estratti dal progetto
+  if (ctx.projectName) provenance.projectName = "project";
+  if (ctx.subject) provenance.subject = "project";
+  if (ctx.client) provenance.client = "project";
+  if (ctx.worksManager) provenance.worksManager = "project";
+  if (ctx.csp) provenance.csp = "project";
+  if (ctx.cse) provenance.cse = "project";
+  if (ctx.worksAmount) provenance.worksAmount = "project";
+  if (ctx.durationDays) provenance.durationDays = "project";
+  if (ctx.startDate) provenance.startDate = "project";
+  if (ctx.endDate) provenance.endDate = "project";
+  if (ctx.siteAddress) provenance.siteAddress = "project";
+  if (ctx.siteCity) provenance.siteCity = "project";
+  if (ctx.siteProvince) provenance.siteProvince = "project";
+  if (ctx.siteCap) provenance.siteCap = "project";
+  if (ctx.workType) provenance.workType = "project";
+  if (ctx.workDescription) provenance.workDescription = "project";
+
+  // Segna le estrazioni non supportate
+  if (!ctx.workDescription) {
+    unsupportedExtractions.push("workDescription: estrazione da sezioni descrittive non implementata");
+  }
+  if (!ctx.csp) {
+    unsupportedExtractions.push("csp: estrazione del CSP non implementata");
+  }
+  if (!ctx.cse) {
+    unsupportedExtractions.push("cse: estrazione del CSE non implementata");
+  }
+
   // Applica filtri di minimizzazione se richiesti
   if (opts.excludePersonalNames) {
     ctx.client = null;
@@ -110,19 +163,33 @@ export function buildProjectContext(
     ctx.cse = null;
   }
 
-  return ctx;
+  return {
+    context: ctx,
+    provenance,
+    unsupportedExtractions,
+  };
 }
 
 /**
  * Estrae un testo descrittivo da una sezione DSF2.
- * Restringe il testo ai primi N caratteri per minimizzare il contesto.
  *
- * @deprecated Questa funzione è un placeholder. L'estrazione reale richiede
- * l'accesso allo store DSF2 e deve essere implementata nel componente chiamante.
+ * Questa funzione NON è ancora implementata. Restituisce un risultato
+ * che indica esplicitamente che l'estrazione non è supportata, senza
+ * inventare dati.
+ *
+ * @param sectionId ID della sezione DSF2 da cui estrarre
+ * @param maxChars Lunghezza massima del testo estratto
+ * @returns Risultato con supported: false e motivo, mai dati fabbricati
  */
 export function extractSectionDescription(
   sectionId: number,
   maxChars: number = 2000
-): string | null {
-  return null;
+): { supported: false; reason: string; text: null } | { supported: true; text: string } {
+  return {
+    supported: false,
+    reason:
+      "L'estrazione di descrizioni da sezioni DSF2 non è ancora implementata. " +
+      "Fornire manualmente la descrizione dell'opera o attendere l'implementazione.",
+    text: null,
+  };
 }

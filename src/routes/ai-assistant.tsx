@@ -48,6 +48,22 @@ import { toast } from "sonner";
 import {
   PrivacyConsentDialog,
 } from "@/components/ai/PrivacyConsentDialog";
+import {
+  useDoc,
+  getDoc,
+  type Dsf2File,
+} from "@/lib/dsf2/store";
+import {
+  buildProjectContext,
+  type ProjectContext,
+} from "@/lib/ai/context/context-builder";
+import {
+  filterProjectContext,
+} from "@/lib/ai/context/context-filter";
+import {
+  archiveService,
+  type ArchiveData,
+} from "@/lib/archives/archive-service";
 
 export const Route = createFileRoute("/ai-assistant")({
   head: () => ({
@@ -65,7 +81,16 @@ function AIAssistantPage() {
   const [analyzing, setAnalyzing] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [privacyDialogOpen, setPrivacyDialogOpen] = React.useState(false);
-  const [contextToSend, setContextToSend] = React.useState("");
+  const [contextToSend, setContextToSend] = React.useState<string | null>(null);
+  const [contextFilterResult, setContextFilterResult] = React.useState<{
+    filtered: ProjectContext | null;
+    excludedFields: string[];
+    oversized: boolean;
+  } | null>(null);
+
+  // DSF2 store: progetto attualmente aperto
+  const doc = useDoc();
+  const projectFile: Dsf2File | null = doc?.file ?? null;
 
   // Initialize services
   const config = React.useMemo(() => createAIConfig(), []);
@@ -81,6 +106,7 @@ function AIAssistantPage() {
   const [extractedData, setExtractedData] = React.useState<any>(null);
   const [pipelineState, setPipelineState] = React.useState<any>(pipelineManager.getState());
   const [checkpoint, setCheckpoint] = React.useState<any>(phaseSelectionManager.getCheckpoint());
+  const [archives, setArchives] = React.useState<ArchiveData[]>([]);
 
   React.useEffect(() => {
     const unsub = pipelineManager.subscribe(setPipelineState);
@@ -88,17 +114,90 @@ function AIAssistantPage() {
     return () => { unsub(); unsub2(); };
   }, []);
 
+  // Carica gli archivi condivisi pubblici (indipendente dallo sblocco del Vault)
+  React.useEffect(() => {
+    let mounted = true;
+    archiveService.getCatalogStatus().then((status) => {
+      if (!mounted) return;
+      const loaded: ArchiveData[] = [];
+      for (const [, result] of Object.entries(status.archives)) {
+        if (result.status === "available" && result.data) {
+          loaded.push(result.data);
+        }
+      }
+      setArchives(loaded);
+    });
+    return () => { mounted = false; };
+  }, []);
+
+  // Costruisci il contesto PSC ogni volta che cambia il progetto aperto o gli archivi
+  const pscContext = React.useMemo(() => {
+    if (!projectFile) return null;
+    const result = buildProjectContext(projectFile, getDoc, archives);
+    return result;
+  }, [projectFile, archives]);
+
+  // Applica il filtro di privacy al contesto PSC
+  const filteredContext = React.useMemo(() => {
+    if (!pscContext?.context) return null;
+    const result = filterProjectContext(pscContext.context, {
+      allowedFields: [
+        "projectName", "subject", "workType", "workDescription",
+        "durationDays", "startDate", "endDate", "worksAmount",
+        "siteCity", "siteProvince", "siteCap",
+        "catalogArchives", "dsf2Sections",
+      ],
+    });
+    return result;
+  }, [pscContext]);
+
+  React.useEffect(() => {
+    if (filteredContext) {
+      setContextFilterResult({
+        filtered: filteredContext.context,
+        excludedFields: filteredContext.excludedFields,
+        oversized: filteredContext.oversized,
+      });
+    } else {
+      setContextFilterResult(null);
+    }
+  }, [filteredContext]);
+
   const handleAnalyze = async (description: string) => {
     setAnalyzing(true);
     setError(null);
 
-    // Build context to send
-    const contextToSend = JSON.stringify({
+    // Costruisci il contesto da inviare usando i dati PSC filtrati
+    const contextPayload: Record<string, unknown> = {
       intervention: description,
       timestamp: new Date().toISOString(),
-    }, null, 2);
+    };
+
+    if (filteredContext?.context) {
+      contextPayload.project = {
+        projectName: filteredContext.context.projectName,
+        subject: filteredContext.context.subject,
+        workType: filteredContext.context.workType,
+        workDescription: filteredContext.context.workDescription,
+        durationDays: filteredContext.context.durationDays,
+        worksAmount: filteredContext.context.worksAmount,
+        siteCity: filteredContext.context.siteCity,
+        siteProvince: filteredContext.context.siteProvince,
+        siteCap: filteredContext.context.siteCap,
+      };
+      contextPayload.archives = filteredContext.context.catalogArchives;
+      contextPayload.dsf2Sections = filteredContext.context.dsf2Sections;
+      contextPayload.excludedFields = filteredContext.excludedFields;
+    }
+
+    const contextToSend = JSON.stringify(contextPayload, null, 2);
 
     setContextToSend(contextToSend);
+    setContextFilterResult({
+      filtered: filteredContext?.context ?? null,
+      excludedFields: filteredContext?.excludedFields ?? [],
+      oversized: filteredContext?.oversized ?? false,
+    });
     setPrivacyDialogOpen(true);
   };
 
@@ -123,12 +222,14 @@ function AIAssistantPage() {
 
   const handleConfirmPhases = () => {
     const cp = phaseSelectionManager.getCheckpoint();
-    if (cp && cp.canProceed()) {
+    if (cp && cp.canApprove()) {
       phaseSelectionManager.approve();
       pipelineManager.passCheckpoint("phase-selection");
       pipelineManager.startStep("risk-generation");
       setActiveTab("risks");
       toast.success("Fasi approvate. Puoi procedere alla generazione dei rischi.");
+    } else if (cp && cp.status === "open" && !cp.canApprove()) {
+      toast.error("Seleziona almeno una fase e una lavorazione per fase prima di approvare.");
     }
   };
 
@@ -196,6 +297,28 @@ function AIAssistantPage() {
           <Alert variant="destructive">
             <AlertTitle>Errore</AlertTitle>
             <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        )}
+
+        {/* Avviso se il contesto supera il limite di dimensione */}
+        {contextFilterResult?.oversized && (
+          <Alert variant="destructive">
+            <AlertTitle>Contesto troppo grande</AlertTitle>
+            <AlertDescription>
+              Il contesto PSC supera il limite massimo consentito ({contextFilterResult.finalSize /
+                1000}kB circa). Alcuni campi sono stati esclusi. Riduci il contenuto o contatta
+                l'amministratore.
+            </AlertDescription>
+          </Alert>
+        )}
+
+        {/* Avviso se ci sono estrazioni non supportate */}
+        {pscContext?.unsupportedExtractions.length && (
+          <Alert variant="warning">
+            <AlertTitle>Dati non disponibili</AlertTitle>
+            <AlertDescription>
+              {pscContext.unsupportedExtractions.join(". ")}
+            </AlertDescription>
           </Alert>
         )}
 
@@ -272,7 +395,7 @@ function AIAssistantPage() {
                     <p className="text-sm text-muted-foreground">Nessuna informazione mancante rilevata.</p>
                   ) : (
                     <ul className="text-sm space-y-2 list-disc list-inside text-muted-foreground">
-                      {extractedData.missingInfo.map((item, i) => (
+                      {extractedData.missingInfo.map((item: any, i: number) => (
                         <li key={i}>
                           <strong>{item.label}:</strong> {item.description}
                         </li>
@@ -307,6 +430,7 @@ function AIAssistantPage() {
               onReject={handleRejectPhases}
               onReopen={() => phaseSelectionManager.reopen()}
               status={checkpoint?.status || "open"}
+              canApprove={phaseSelectionManager.canApprove()}
               canProceed={phaseSelectionManager.canProceed()}
               analyzing={analyzing}
             />
@@ -334,13 +458,14 @@ function AIAssistantPage() {
         onConfirm={handlePrivacyConfirm}
         operation="Interpretazione dell'intervento"
         modelName={credentialProvider.getState().hasKey ? "Modello selezionato" : "Nessun modello"}
-        contextToSend={contextToSend}
+        contextToSend={contextToSend || ""}
         excludedData={[
           "Nominativi di committenti e responsabili",
           "Codici fiscali e Partite IVA",
           "Numeri di telefono e indirizzi e-mail",
           "Indirizzi privati e indirizzi di cantiere",
           "Firme e documenti personali",
+          ...(contextFilterResult?.excludedFields ?? []),
         ]}
         onContextChange={(context) => setContextToSend(context)}
       />

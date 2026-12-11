@@ -102,12 +102,18 @@ export class PipelineManager {
 
   /**
    * Segna un passaggio come completato.
+   *
+   * Il passaggio deve essere nello stato "in-progress". I passaggi
+   * "pending" non possono essere completati direttamente: devono prima
+   * essere avviati tramite startStep().
    */
   completeStep(stepId: PipelineStepId, data?: unknown): void {
     const step = this.state.steps.get(stepId);
     if (!step) throw new Error(`Passaggio sconosciuto: ${stepId}`);
-    if (step.status !== "in-progress" && step.status !== "pending") {
-      throw new Error(`Impossibile completare il passaggio ${stepId} nello stato ${step.status}`);
+    if (step.status !== "in-progress") {
+      throw new Error(
+        `Impossibile completare il passaggio ${stepId}: si trova nello stato ${step.status}. Deve essere "in-progress".`
+      );
     }
 
     const steps = new Map(this.state.steps);
@@ -123,7 +129,7 @@ export class PipelineManager {
     let checkpointPassed = this.state.checkpointPassed;
 
     // Se il passo completato richiede un checkpoint, non avanzare automaticamente
-    // al passo successivo finché il checkpoint non è superato.
+    // al passo successivo finché il checkpoint non è superato tramite passCheckpoint().
     if (step.requiresCheckpoint) {
       checkpointRequired = true;
       nextStatus = "checkpoint-required";
@@ -173,11 +179,25 @@ export class PipelineManager {
 
   /**
    * Segna un checkpoint come superato.
+   *
+   * Il passaggio deve essere il corrente passo che richiede un checkpoint
+   * e deve trovarsi nello stato "checkpoint-required".
    */
   passCheckpoint(stepId: PipelineStepId): void {
     const step = this.state.steps.get(stepId);
     if (!step || !step.requiresCheckpoint) {
       throw new Error(`Nessun checkpoint richiesto per il passaggio ${stepId}`);
+    }
+    // Verifica che sia il passo corrente e che il checkpoint sia richiesto
+    if (this.state.currentStep !== stepId) {
+      throw new Error(
+        `Impossibile superare il checkpoint per ${stepId}: non è il passo corrente (${this.state.currentStep})`
+      );
+    }
+    if (this.state.status !== "checkpoint-required") {
+      throw new Error(
+        `Impossibile superare il checkpoint per ${stepId}: lo stato della pipeline è ${this.state.status}, non "checkpoint-required"`
+      );
     }
 
     const steps = new Map(this.state.steps);

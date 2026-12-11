@@ -295,6 +295,34 @@ export class PhaseSelectionManager {
   }
 
   /**
+   * Verifica se il checkpoint è eleggibile per l'approvazione.
+   *
+   * Un checkpoint è eleggibile se:
+   * - esiste,
+   * - è in stato "open" (non già approvato o rifiutato),
+   * - ha almeno una fase selezionata,
+   * - ogni fase selezionata ha almeno una lavorazione selezionata.
+   *
+   * Questo è distinto da canProceed(): canProceed() è true solo dopo
+   * l'approvazione, canApprove() è true prima dell'approvazione quando
+   * i requisiti di selezione sono soddisfatti.
+   */
+  canApprove(): boolean {
+    if (!this.checkpoint) return false;
+    if (this.checkpoint.status !== "open") return false;
+
+    const selectedPhases = this.checkpoint.phases.filter((p) => p.selected);
+    if (selectedPhases.length === 0) return false;
+
+    for (const phase of selectedPhases) {
+      const selectedWorkOps = phase.workOperations.filter((w) => w.selected);
+      if (selectedWorkOps.length === 0) return false;
+    }
+
+    return true;
+  }
+
+  /**
    * Restituisce il risultato del checkpoint.
    */
   getResult(): PhaseSelectionResult {

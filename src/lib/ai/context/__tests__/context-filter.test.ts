@@ -70,6 +70,7 @@ describe("Context filter - personal names", () => {
 describe("Context filter - tax IDs", () => {
   it("oscura codici fiscali e Partite IVA nella descrizione", () => {
     const result: ContextFilterResult = filterProjectContext(baseContext, {
+      excludePersonalNames: false,
       excludeTaxIds: true,
     });
 
@@ -82,6 +83,7 @@ describe("Context filter - tax IDs", () => {
 
   it("non modifica la descrizione quando excludeTaxIds è false", () => {
     const result: ContextFilterResult = filterProjectContext(baseContext, {
+      excludePersonalNames: false,
       excludeTaxIds: false,
     });
 
@@ -93,6 +95,7 @@ describe("Context filter - tax IDs", () => {
 describe("Context filter - phone numbers", () => {
   it("oscura numeri di telefono nella descrizione", () => {
     const result: ContextFilterResult = filterProjectContext(baseContext, {
+      excludePersonalNames: false,
       excludePhoneNumbers: true,
     });
 
@@ -103,6 +106,7 @@ describe("Context filter - phone numbers", () => {
 
   it("non oscura numeri di telefono quando excludePhoneNumbers è false", () => {
     const result: ContextFilterResult = filterProjectContext(baseContext, {
+      excludePersonalNames: false,
       excludePhoneNumbers: false,
     });
 
@@ -139,6 +143,7 @@ describe("Context filter - private addresses", () => {
 describe("Context filter - signatures", () => {
   it("oscura riferimenti a firme nella descrizione", () => {
     const result: ContextFilterResult = filterProjectContext(baseContext, {
+      excludePersonalNames: false,
       excludeSignatures: true,
     });
 
@@ -156,6 +161,7 @@ describe("Context filter - max context size", () => {
     };
 
     const result: ContextFilterResult = filterProjectContext(largeContext, {
+      excludePersonalNames: false,
       maxContextSize: 5000,
     });
 
@@ -166,6 +172,7 @@ describe("Context filter - max context size", () => {
 
   it("non tronca silenziosamente dati che altererebbero il significato", () => {
     const result: ContextFilterResult = filterProjectContext(baseContext, {
+      excludePersonalNames: false,
       maxContextSize: 100,
     });
 
@@ -191,7 +198,13 @@ describe("Context filter - max context size", () => {
 
 describe("Context filter - combined exclusions", () => {
   it("applica tutte le esclusioni contemporaneamente", () => {
-    const result: ContextFilterResult = filterProjectContext(baseContext);
+    const result: ContextFilterResult = filterProjectContext(baseContext, {
+      excludePersonalNames: true,
+      excludeTaxIds: true,
+      excludePhoneNumbers: true,
+      excludePrivateAddresses: true,
+      excludeSignatures: true,
+    });
 
     // Default options: tutte le esclusioni attive
     expect(result.context.client).toBeNull();
