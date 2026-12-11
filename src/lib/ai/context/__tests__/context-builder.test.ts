@@ -62,11 +62,11 @@ function createGetDoc(sections: Dsf2Section[]): GetDocFn {
   return (sectionId: number) => {
     const sec = sections.find((s) => s.id === sectionId);
     if (!sec || sec.kind !== "xml" || !sec.originalXml) return null;
-    return createElement(
-      Object.fromEntries(
-        sec.originalXml.match(/(\w+)="([^"]*)"/g) || []
-      ) as Record<string, string>
-    );
+    const attrMap: Record<string, string> = {};
+    for (const m of sec.originalXml.matchAll(/(\w+)="([^"]*)"/g)) {
+      attrMap[m[1]] = m[2];
+    }
+    return createElement(attrMap);
   }
 }
 

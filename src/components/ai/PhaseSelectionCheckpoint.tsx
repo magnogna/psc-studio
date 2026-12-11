@@ -5,6 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
 import { Loader2 } from "lucide-react";
 import type { PhaseProposal, WorkOperationProposal } from "@/lib/ai/checkpoint/phase-selection-types";
 
@@ -14,6 +15,8 @@ interface PhaseSelectionCheckpointProps {
   onToggleWorkOperation: (phaseId: string, workOpId: string) => void;
   onEditPhaseDescription: (phaseId: string, description: string) => void;
   onEditWorkOperationDescription: (phaseId: string, workOpId: string, description: string) => void;
+  onEditPhaseName: (phaseId: string, name: string) => void;
+  onEditWorkOperationName: (phaseId: string, workOpId: string, name: string) => void;
   onAddPhase: (phase: Omit<PhaseProposal, "id" | "selected">) => void;
   onAddWorkOperation: (
     phaseId: string,
@@ -32,12 +35,21 @@ interface PhaseSelectionCheckpointProps {
   analyzing: boolean;
 }
 
+interface EditState {
+  phaseId: string | null;
+  workOpId: string | null;
+  type: "phaseName" | "phaseDesc" | "workOpName" | "workOpDesc" | null;
+  value: string;
+}
+
 export function PhaseSelectionCheckpoint({
   phases,
   onTogglePhase,
   onToggleWorkOperation,
   onEditPhaseDescription,
   onEditWorkOperationDescription,
+  onEditPhaseName,
+  onEditWorkOperationName,
   onAddPhase,
   onAddWorkOperation,
   onRemovePhase,
@@ -51,6 +63,12 @@ export function PhaseSelectionCheckpoint({
   analyzing,
 }: PhaseSelectionCheckpointProps) {
   const [expandedPhases, setExpandedPhases] = React.useState<Set<string>>(new Set());
+  const [editState, setEditState] = React.useState<EditState>({
+    phaseId: null,
+    workOpId: null,
+    type: null,
+    value: "",
+  });
 
   const togglePhaseExpansion = (phaseId: string) => {
     setExpandedPhases((prev) => {
@@ -78,6 +96,56 @@ export function PhaseSelectionCheckpoint({
   const phasesWithNoWorkOps = selectedPhases.filter(
     (p) => p.workOperations.filter((w) => w.selected).length === 0
   );
+
+  const isEditMode = (phaseId: string, type: "phaseName" | "phaseDesc", workOpId?: string) => {
+    return editState.phaseId === phaseId && editState.type === type && (!workOpId || editState.workOpId === workOpId);
+  };
+
+  const isWorkOpEditMode = (phaseId: string, workOpId: string, type: "workOpName" | "workOpDesc") => {
+    return editState.phaseId === phaseId && editState.workOpId === workOpId && editState.type === type;
+  };
+
+  const handleEditStart = (field: "phaseName" | "phaseDesc" | "workOpName" | "workOpDesc", phaseId: string, workOpId?: string, currentValue: string) => {
+    setEditState({ phaseId, workOpId: workOpId ?? null, type: field, value: currentValue });
+  };
+
+  const handleEditChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setEditState((prev) => ({ ...prev, value: e.target.value }));
+  };
+
+  const handleEditSave = () => {
+    const { phaseId, workOpId, type, value } = editState;
+    if (!phaseId || !type) return;
+
+    const trimmed = value.trim();
+    if (!trimmed) return; // Don't save empty values
+
+    if (type === "phaseName") {
+      onEditPhaseName(phaseId, trimmed);
+    } else if (type === "phaseDesc") {
+      onEditPhaseDescription(phaseId, trimmed);
+    } else if (type === "workOpName" && workOpId) {
+      onEditWorkOperationName(phaseId, workOpId, trimmed);
+    } else if (type === "workOpDesc" && workOpId) {
+      onEditWorkOperationDescription(phaseId, workOpId, trimmed);
+    }
+
+    setEditState({ phaseId: null, workOpId: null, type: null, value: "" });
+  };
+
+  const handleEditCancel = () => {
+    setEditState({ phaseId: null, workOpId: null, type: null, value: "" });
+  };
+
+  const handleEditKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter") {
+      handleEditSave();
+    } else if (e.key === "Escape") {
+      handleEditCancel();
+    }
+  };
+
+  const canApproveNow = canApprove;
 
   return (
     <Card className="mb-4">
@@ -127,8 +195,42 @@ export function PhaseSelectionCheckpoint({
                   onCheckedChange={() => onTogglePhase(phase.id)}
                   aria-label={`Seleziona fase ${phase.name}`}
                 />
-                <span className="font-medium">{phase.name}</span>
-                {phaseSourceBadge(phase.source)}
+                {isEditMode(phaseId, "phaseName") ? (
+                  <div className="flex items-center gap-2">
+                    <Input
+                      id={`edit-phase-name-${phase.id}`}
+                      value={editState.value}
+                      onChange={handleEditChange}
+                      onKeyDown={handleEditKeyDown}
+                      onBlur={handleEditSave}
+                      autoFocus
+                      className="text-sm font-medium text-foreground w-40"
+                    />
+                    <div className="flex items-center gap-1">
+                      <Button
+                        variant="size-sm"
+                        onClick={handleEditSave}
+                        disabled={!editState.value.trim()}
+                        className="text-xs px-2 py-1"
+                      >
+                        Salva
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={handleEditCancel}
+                        className="text-xs px-2 py-1"
+                      >
+                        Annulla
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <span className="font-medium">{phase.name}</span>
+                    {phaseSourceBadge(phase.source)}
+                  </>
+                )}
               </div>
               <button
                 onClick={() => onRemovePhase(phase.id)}
@@ -148,17 +250,48 @@ export function PhaseSelectionCheckpoint({
                     Descrizione:
                   </label>
                   {phase.description ? (
-                    <span className="text-sm">{phase.description}</span>
-                  ) : (
-                    <button
-                      id={`add-desc-${phase.id}`}
-                      onClick={() => onEditPhaseDescription(phase.id, "")}
-                      className="text-xs text-primary underline underline-offset-4 hover:text-primary/80"
-                    >
-                      Aggiungi descrizione
-                    </button>
-                  )}
-                </div>
+                    isEditMode(phaseId, "phaseDesc") ? (
+                      <div className="flex items-center gap-2">
+                        <Input
+                          id={`edit-phase-desc-${phase.id}`}
+                          value={editState.value}
+                          onChange={handleEditChange}
+                          onKeyDown={handleEditKeyDown}
+                          onBlur={handleEditSave}
+                          autoFocus
+                          className="text-sm text-sm w-64"
+                        />
+                        <div className="flex items-center gap-1">
+                          <Button
+                            variant="size-sm"
+                            onClick={handleEditSave}
+                            disabled={!editState.value.trim()}
+                            className="text-xs px-2 py-1"
+                          >
+                            Salva
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={handleEditCancel}
+                            className="text-xs px-2 py-1"
+                          >
+                            Annulla
+                          </Button>
+                        </div>
+                      ) : (
+                        <>
+                          <span className="text-sm">{phase.description}</span>
+                          <button
+                            id={`edit-desc-${phase.id}`}
+                            onClick={() => handleEditStart("phaseDesc", phase.id, phase.description || "")}
+                            className="text-xs text-primary underline underline-offset-4 hover:text-primary/80"
+                          >
+                            Modifica
+                          </button>
+                        </>
+                      )}
+                    </div>
 
                 {/* Lavorazioni */}
                 <div className="mt-3">
@@ -166,45 +299,112 @@ export function PhaseSelectionCheckpoint({
                     Lavorazioni ({phase.workOperations.length})
                   </h4>
                   {phase.workOperations.map((wo) => (
-                    <div key={wo.id} className="flex items-center gap-2 p-2 rounded-md border border-muted/50 bg-muted/20">
-                      <Checkbox
-                        id={`wo-${phase.id}-${wo.id}`}
-                        checked={wo.selected}
-                        onCheckedChange={() => onToggleWorkOperation(phase.id, wo.id)}
-                        aria-label={`Seleziona lavorazione ${wo.name}`}
-                      />
-                      <div className="flex-1">
-                        <span className="text-sm font-medium">{wo.name}</span>
-                        <span className="text-xs text-muted-foreground ml-2">{phaseSourceBadge(wo.source)}</span>
-                      </div>
-                      <button
-                        onClick={() => onRemoveWorkOperation(phase.id, wo.id)}
-                        className="text-xs text-destructive hover:text-destructive/80"
-                        aria-label={`Rimuovi lavorazione ${wo.name}`}
-                      >
-                        Rimuovi
-                      </button>
+                    <div key={wo.id} className="flex items-start gap-2 p-2 rounded-md border border-muted/50 bg-muted/20">
+                      <div className="flex items-center gap-2">
+                        <Checkbox
+                          id={`wo-${phase.id}-${wo.id}`}
+                          checked={wo.selected}
+                          onCheckedChange={() => onToggleWorkOperation(phase.id, wo.id)}
+                          aria-label={`Seleziona lavorazione ${wo.name}`}
+                        />
+                        <div className="flex-1">
+                          <div className="flex items-center gap-2">
+                            {isEditMode(phaseId, "workOpName", wo.id) ? (
+                              <div className="flex items-center gap-2">
+                                <Input
+                                  id={`edit-wo-name-${wo.id}`}
+                                  value={editState.value}
+                                  onChange={handleEditChange}
+                                  onKeyDown={handleEditKeyDown}
+                                  onBlur={handleEditSave}
+                                  autoFocus
+                                  className="text-sm font-medium text-sm w-40"
+                                />
+                                <div className="flex items-center gap-1">
+                                  <Button
+                                    variant="size-sm"
+                                    onClick={handleEditSave}
+                                    disabled={!editState.value.trim()}
+                                    className="text-xs px-2 py-1"
+                                  >
+                                    Salva
+                                  </Button>
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={handleEditCancel}
+                                    className="text-xs px-2 py-1"
+                                  >
+                                    Annulla
+                                  </Button>
+                                </div>
+                              </div>
+                            ) : (
+                              <span className="text-sm font-medium">{wo.name}</span>
+                            )}
+                            {phaseSourceBadge(wo.source)}
+                          </div>
+                          <button
+                            onClick={() => onRemoveWorkOperation(phase.id, wo.id)}
+                            className="text-xs text-destructive hover:text-destructive/80"
+                            aria-label={`Rimuovi lavorazione ${wo.name}`}
+                          >
+                            Rimuovi
+                          </button>
+                        </div>
+                        <div className="flex items-start gap-2">
+                          {/* Descrizione lavorazione */}
+                          <div className="flex items-start gap-2">
+                            <label className="text-xs font-medium text-muted-foreground w-20">
+                              Descrizione:
+                            </label>
+                            {isEditMode(phaseId, "workOpDesc", wo.id) ? (
+                              <div className="flex items-center gap-2">
+                                <Input
+                                  id={`edit-wo-desc-${wo.id}`}
+                                  value={editState.value}
+                                  onChange={handleEditChange}
+                                  onKeyDown={handleEditKeyDown}
+                                  onBlur={handleEditSave}
+                                  autoFocus
+                                  className="text-sm text-sm w-64"
+                                />
+                                <div className="flex items-center gap-1">
+                                  <Button
+                                    variant="size-sm"
+                                    onClick={handleEditSave}
+                                    disabled={!editState.value.trim()}
+                                    className="text-xs px-2 py-1"
+                                  >
+                                    Salva
+                                  </Button>
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={handleEditCancel}
+                                    className="text-xs px-2 py-1"
+                                  >
+                                    Annulla
+                                  </Button>
+                                </div>
+                              ) : (
+                                <>
+                                  <span className="text-sm">{wo.description || "—"}</span>
+                                  <button
+                                    id={`edit-wo-desc-${wo.id}`}
+                                    onClick={() => handleEditStart("workOpDesc", phaseId, wo.id, wo.description || "")}
+                                    className="text-xs text-primary underline underline-offset-4 hover:text-primary/80"
+                                  >
+                                    Modifica
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
                     </div>
-                  ))}
-                  {phase.workOperations.length === 0 && (
-                    <p className="text-xs text-muted-foreground italic">Nessuna lavorazione</p>
-                  )}
-                  <button
-                    id={`add-wo-${phase.id}`}
-                    onClick={() =>
-                      onAddWorkOperation(phase.id, {
-                        name: "",
-                        description: "",
-                        source: "user",
-                        selected: false,
-                      })
-                    }
-                    className="text-xs text-primary underline underline-offset-4 hover:text-primary/80 mt-1"
-                  >
-                    Aggiungi lavorazione
-                  </button>
-                </div>
-              </div>
+                  </div>
             </CardContent>
           </Card>
         ))}
@@ -214,8 +414,7 @@ export function PhaseSelectionCheckpoint({
             id="add-phase-btn"
             variant="outline"
             size="sm"
-            onClick={() =>
-              onAddPhase({ name: "", description: "", source: "user", phaseType: "", workOperations: [], selected: false })}
+            onClick={() => onAddPhase({ name: "", description: "", source: "user", phaseType: "", workOperations: [], selected: false })}
           >
             Aggiungi fase
           </Button>

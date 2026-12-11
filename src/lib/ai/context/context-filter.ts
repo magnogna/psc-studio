@@ -213,6 +213,25 @@ export function filterProjectContext(
     }
   }
 
+  if (opts.excludePrivateAddresses) {
+    if (filtered.siteAddress) {
+      excludedFields.push("siteAddress");
+      filtered.siteAddress = null;
+    }
+    if (filtered.siteCity) {
+      excludedFields.push("siteCity");
+      filtered.siteCity = null;
+    }
+    if (filtered.siteProvince) {
+      excludedFields.push("siteProvince");
+      filtered.siteProvince = null;
+    }
+    if (filtered.siteCap) {
+      excludedFields.push("siteCap");
+      filtered.siteCap = null;
+    }
+  }
+
   // Redact sensitive text in remaining string fields.
   const needsRedaction =
     opts.excludeTaxIds ||

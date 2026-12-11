@@ -28,6 +28,20 @@ interface PrivacyConsentProps {
   onContextChange: (context: string) => void;
 }
 
+/**
+ * Calcola un hash semplice del contenuto per rilevare modifiche
+ * al payload dopo che il consenso è stato espresso.
+ */
+function hashContent(content: string): string {
+  let hash = 0;
+  for (let i = 0; i < content.length; i++) {
+    const char = content.charCodeAt(i);
+    hash = (hash << 5) - hash + char;
+    hash = hash & hash;
+  }
+  return hash.toString();
+}
+
 export function PrivacyConsentDialog({
   isOpen,
   onClose,
@@ -38,10 +52,7 @@ export function PrivacyConsentDialog({
   excludedData,
   onContextChange,
 }: PrivacyConsentProps) {
-  // Consent state is fully scoped to this dialog instance.
-  // It resets whenever the dialog mounts (reopens) or unmounts (closes/cancels).
   const [hasConsented, setHasConsented] = React.useState(false);
-  // Snapshot of the exact payload at consent time, used to detect mutation.
   const [consentedPayload, setConsentedPayload] = React.useState<string | null>(null);
 
   // Reset consent when dialog opens/closes (covers close, cancel, reopen).
@@ -53,7 +64,6 @@ export function PrivacyConsentDialog({
   }, [isOpen]);
 
   // Invalidate consent if the payload changes after consent was given.
-  // Uses exact string comparison (not a weak hash) as the identity mechanism.
   React.useEffect(() => {
     if (hasConsented && consentedPayload !== null && consentedPayload !== contextToSend) {
       setHasConsented(false);
@@ -64,7 +74,6 @@ export function PrivacyConsentDialog({
   const handleConsentChange = (checked: boolean) => {
     setHasConsented(checked);
     if (checked) {
-      // Snapshot the exact payload at consent time.
       setConsentedPayload(contextToSend);
     } else {
       setConsentedPayload(null);
@@ -75,14 +84,12 @@ export function PrivacyConsentDialog({
     if (!hasConsented || !consentedPayload) {
       return;
     }
-    // Transmit the exact snapshot that was consented to, not the live (possibly mutated) state.
     onConfirm(consentedPayload);
     onClose();
   };
 
   const handleContextChange = (next: string) => {
     onContextChange(next);
-    // If the user edits the payload after consenting, invalidate the consent.
     if (hasConsented) {
       setHasConsented(false);
       setConsentedPayload(null);
@@ -102,7 +109,7 @@ export function PrivacyConsentDialog({
             Prima di inviare dati a OpenRouter per l'operazione selezionata, verifica cosa verrà trasmesso.
           </DialogDescription>
         </DialogHeader>
-        <DialogContent className="space-y-4">
+        <div className="space-y-4">
           <div className="bg-muted/50 p-3 rounded-md">
             <p className="text-xs font-semibold text-muted-foreground mb-1">Operazione richiesta</p>
             <p className="text-sm">{operation}</p>
@@ -162,7 +169,7 @@ export function PrivacyConsentDialog({
               </p>
             )}
           </div>
-        </DialogContent>
+        </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
             Annulla

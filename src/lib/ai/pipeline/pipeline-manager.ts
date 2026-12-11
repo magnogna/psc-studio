@@ -214,8 +214,9 @@ export class PipelineManager {
       );
     }
     // Verifica che il checkpoint sia stato effettivamente approvato
-    // tramite PhaseSelectionManager, non tramite chiamata diretta a passCheckpoint.
-    if (this.checkpointValidator && !this.checkpointValidator(stepId)) {
+    // tramite PhaseSelectionManager. Senza validator, l'operazione non
+    // è autorizzata.
+    if (!this.checkpointValidator || !this.checkpointValidator(stepId)) {
       throw new Error(
         `Impossibile superare il checkpoint per ${stepId}: il checkpoint non è stato approvato tramite PhaseSelectionManager`
       );

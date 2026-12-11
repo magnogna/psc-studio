@@ -1,0 +1,45 @@
+﻿
+(fail) dsf2 container > reads all XML sections of the sample, including multi-sector ones [3.39ms]
+(fail) dsf2 container > writes an edit and reads it back unchanged elsewhere [0.94ms]
+(fail) dsf2 container > grows a section beyond its allocated sectors and reads it back [0.76ms]
+(fail) dsf2 container > preserves every byte when no section is changed [0.52ms]
+(fail) dsf2 container > reports the existing index-chain capacity without modifying the source [0.56ms]
+(fail) archivi grandi (sezioni oltre 1 MB) > legge per intero le lavorazioni di un archivio multi-blocco [31.49ms]
+(fail) diagnostica e budget DSF2 > reports a corrupt zlib section and preserves its raw sectors on export [1.70ms]
+(fail) diagnostica e budget DSF2 > enforces a configurable section budget [1.17ms]
+(fail) diagnostica e budget DSF2 > enforces the cumulative budget across sections [1.05ms]
+(fail) diagnostica e budget DSF2 > stops actual inflation with a false declared size [0.99ms]
+(fail) diagnostica e budget DSF2 > reports invalid XML without exposing it as an editable section [0.82ms]
+(fail) diagnostica e budget DSF2 > reports an orphan AACS section [0.83ms]
+(fail) date e Gantt > preserves existing valid start dates and inclusive duration [1.57ms]
+(fail) date e Gantt > does not silently normalize invalid imported dates/durations [1.55ms]
+(fail) date e Gantt > rejects impossible edits without changing the original task [0.38ms]
+(fail) inserimento da archivio > copia una fase con i figli collegati e il file si riapre [0.77ms]
+(fail) inserimento atomico > rejects missing linked destinations without changing any byte [1.38ms]
+(fail) inserimento atomico > detects a cycle across sections before mutating the target [0.83ms]
+(fail) inserimento atomico > rejects broken parent references [1.08ms]
+(fail) inserimento atomico > rejects duplicate identifiers [0.71ms]
+(fail) inserimento atomico > rolls back nodes and counters after a commit-time DOM failure [0.60ms]
+(fail) inserimento atomico > blocks insertion from an archive with invalid XML sections [0.59ms]
+(fail) report graph > salta i contenitori radice e collega lavoratori e rischi [0.16ms]
+(fail) bozza locale > annulla il salvataggio pendente quando il documento viene chiuso [2.61ms]
+(fail) bozza locale > flushes pending modifications on close and keeps them recoverable [4.09ms]
+(fail) bozza locale > orders an in-flight save before clean-close deletion [1.74ms]
+(fail) bozza locale > keeps the document open if IndexedDB fails during modified close [1.54ms]
+(fail) bozza locale > handles read errors and corrupt drafts without partially restoring [0.29ms]
+(fail) bozza locale > does not overwrite edits with a new file [1.09ms]
+(fail) bozza locale > does not allow a delayed restore to replace a newly opened file [0.34ms]
+(fail) Pipeline - blocco checkpoint > permette di avviare risk-generation dopo checkpoint approvato [0.31ms]
+(fail) CompletionService > non include la chiave API nel corpo della richiesta [0.27ms]
+(fail) buildProjectContext - estrazione dati progetto > estrae dati committente e lavoro correttamente [0.41ms]
+(fail) buildProjectContext - estrazione dati progetto > traccia provenienza dei dati estratti [0.17ms]
+(fail) buildProjectContext - estrazione dati progetto > segnala campi non supportati [0.17ms]
+(fail) buildProjectContext - estrazione dati progetto > estrae archivi condivisi nel contesto [0.28ms]
+(fail) buildProjectContext - esclusione dati personali > esclude dati personali quando excludePersonalNames ├¿ true 
+(fail) buildProjectContext - DSF2 field name corrections > usa PersNome/PersCogn per responsabile, non Nome/Cognome 
+(fail) buildProjectContext - DSF2 field name corrections > estrae RagSociale per committente con fallback 
+(fail) Context filter - nested objects and arrays > oscura dati sensibili in campi testuali annidati (dsf2Sections 
+(fail) PipelineManager - integrit├á checkpoint > non permette passCheckpoint ripetuto sullo stesso step [0.17ms]
+ 53 fail
+
+

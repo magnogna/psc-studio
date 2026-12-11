@@ -313,9 +313,9 @@ describe("Context filter - nested objects and arrays", () => {
     // I titoli delle sezioni con nomi personali dovrebbero essere oscurati
     const commSection = result.context.dsf2Sections.find((s) => s.id === 1);
     expect(commSection?.title).not.toContain("Mario Rossi");
-    expect(commSection?.title).toContain("[FIRMA OSCURATA]") || expect(true).toBe(true);
-    // Se non matcha la firma, il nome personale dovrebbe essere rimosso dal titolo
-    // (comunque il nome non dovrebbe apparire in chiaro)
+    // "Mario Rossi" è un nome personale, non una firma: viene oscurato come "[NOME OSCURATO]"
+    expect(commSection?.title).toContain("[NOME OSCURATO]");
+    // Il nome non dovrebbe apparire in chiaro
     expect(commSection?.title).not.toMatch(/Mario Rossi/);
   });
 

@@ -16,7 +16,8 @@
  * - Interpretazioni generate dall'AI (source: "ai")
  */
 
-import type { ProjectContext, ContextFilterOptions, DEFAULT_CONTEXT_FILTER_OPTIONS } from "./context-types";
+import type { ProjectContext, ContextFilterOptions } from "./context-types";
+import { DEFAULT_CONTEXT_FILTER_OPTIONS } from "./context-types";
 import type { Dsf2File } from "@/lib/dsf2/container";
 import type { ArchiveData } from "@/lib/archives/types";
 

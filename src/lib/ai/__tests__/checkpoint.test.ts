@@ -563,7 +563,7 @@ describe("Pipeline - blocco checkpoint", () => {
   });
 
   it("permette di avviare risk-generation dopo checkpoint approvato", () => {
-    const pipeline = new PipelineManager({});
+    const pipeline = new PipelineManager({}, () => true);
     pipeline.start();
     pipeline.startStep("brief");
     pipeline.completeStep("brief");

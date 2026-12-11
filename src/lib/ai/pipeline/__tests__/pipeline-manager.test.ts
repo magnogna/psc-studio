@@ -96,7 +96,7 @@ describe("PipelineManager - integrità checkpoint", () => {
   });
 
   it("non permette passCheckpoint ripetuto sullo stesso step", () => {
-    const pipeline = new PipelineManager();
+    const pipeline = new PipelineManager({}, () => true);
     pipeline.start();
     pipeline.startStep("brief");
     pipeline.completeStep("brief");

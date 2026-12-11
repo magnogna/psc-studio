@@ -267,13 +267,13 @@ function AIAssistantPage() {
 
   const handleConfirmPhases = () => {
     const cp = phaseSelectionManager.getCheckpoint();
-    if (cp && cp.canApprove()) {
+    if (cp && phaseSelectionManager.canApprove()) {
       phaseSelectionManager.approve();
       pipelineManager.passCheckpoint("phase-selection");
       pipelineManager.startStep("risk-generation");
       setActiveTab("risks");
       toast.success("Fasi approvate. Puoi procedere alla generazione dei rischi.");
-    } else if (cp && cp.status === "open" && !cp.canApprove()) {
+    } else if (cp && cp.status === "open" && !phaseSelectionManager.canApprove()) {
       toast.error("Seleziona almeno una fase e una lavorazione per fase prima di approvare.");
     }
   };

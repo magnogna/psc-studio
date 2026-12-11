@@ -141,7 +141,7 @@ describe("CompletionService", () => {
 
     const callArgs = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
     const body = JSON.parse(callArgs[1].body as string);
-    expect(body).not.toContain("sk-");
+    expect(JSON.stringify(body)).not.toContain("sk-");
     expect(body.model).toBe("test/model");
   });
 
