@@ -95,14 +95,35 @@ export function buildProjectContext(
   // I dati personali (nominativi, indirizzi, codici fiscali) sono estratti
   // per completezza del contesto interno ma verranno filtrati da
   // filterProjectContext prima dell'invio.
+  //
+  // NOTA: I nomi degli attributi DSF2 seguono lo schema ACCA:
+  // - PersNome / PersCogn: nome e cognome persona fisica
+  // - RagSociale: ragione sociale azienda
+  // - Ogg: oggetto lavori
+  // - Indir: indirizzo
+  // - Citta: città
+  // - Prv: provincia
+  // - Cap: CAP
+  // - NatOper: natura opera
+  // - Imp: importo
+  // - DuGG: durata giorni
+  // - DtInzLa: data inizio
+  // - DFinLa: data fine
   const ctx: ProjectContext = {
     projectName: file.name,
     subject: lavoroEl ? getAttr(lavoroEl, "Ogg") : null,
     // Dati personali del committente - soggetti a filtraggio
-    client: commEl ? getAttr(commEl, "RagSociale") : null,
+    // Usa RagSociale se disponibile, altrimenti PersNome/PersCogn
+    client: commEl
+      ? getAttr(commEl, "RagSociale") ||
+        `${getAttr(commEl, "PersNome") ?? ""} ${getAttr(commEl, "PersCogn") ?? ""}`.trim() ||
+        null
+      : null,
     // Dati personali del responsabile - soggetti a filtraggio
+    // Usa PersNome/PersCogn (nomi persona fisica) non Nome/Cognome
     worksManager: respEl
-      ? `${getAttr(respEl, "Nome") ?? ""} ${getAttr(respEl, "Cognome") ?? ""}`.trim() || null
+      ? `${getAttr(respEl, "PersNome") ?? ""} ${getAttr(respEl, "PersCogn") ?? ""}`.trim() ||
+        null
       : null,
     csp: null, // Richiede analisi ulteriore delle sezioni
     cse: null, // Richiede analisi ulteriore delle sezioni
@@ -146,7 +167,9 @@ export function buildProjectContext(
 
   // Segna le estrazioni non supportate
   if (!ctx.workDescription) {
-    unsupportedExtractions.push("workDescription: estrazione da sezioni descrittive non implementata");
+    unsupportedExtractions.push(
+      "workDescription: estrazione da sezioni descrittive non implementata"
+    );
   }
   if (!ctx.csp) {
     unsupportedExtractions.push("csp: estrazione del CSP non implementata");

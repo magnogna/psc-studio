@@ -80,13 +80,7 @@ describe("Checkpoint obbligatorio - fase-selection", () => {
         phaseType: "edilizia",
         source: "ai",
         workOperations: [
-          {
-            id: "wo-1",
-            name: "Lavorazione A",
-            description: "Descrizione lavorazione A",
-            source: "ai",
-            selected: true,
-          },
+          { id: "wo-1", name: "Lavoro A", description: "Descrizione lavorazione A", source: "ai", selected: true },
         ],
         selected: true,
       },
@@ -128,13 +122,7 @@ describe("Checkpoint obbligatorio - fase-selection", () => {
         phaseType: "edilizia",
         source: "ai",
         workOperations: [
-          {
-            id: "wo-1",
-            name: "Lavorazione A",
-            description: "Descrizione lavorazione A",
-            source: "ai",
-            selected: true,
-          },
+          { id: "wo-1", name: "Lavoro A", description: "Descrizione lavorazione A", source: "ai", selected: true },
         ],
         selected: true,
       },
@@ -180,19 +168,13 @@ describe("Checkpoint obbligatorio - fase-selection", () => {
         phaseType: "edilizia",
         source: "ai",
         workOperations: [
-          {
-            id: "wo-1",
-            name: "Lavorazione A",
-            description: "Descrizione lavorazione A",
-            source: "ai",
-            selected: false,
-          },
+          { id: "wo-1", name: "Lavoro A", description: "Descrizione lavorazione A", source: "ai", selected: false },
         ],
         selected: false,
       },
     ]);
 
-    expect(manager.getCheckpoint()?.phases[0].workOperations[0].selected).toBe(false);
+    manager.togglePhase("phase-1");
     manager.toggleWorkOperation("phase-1", "wo-1");
     expect(manager.getCheckpoint()?.phases[0].workOperations[0].selected).toBe(true);
   });
@@ -228,6 +210,7 @@ describe("Checkpoint obbligatorio - fase-selection", () => {
       },
     ]);
 
+    manager.togglePhase("phase-1");
     manager.addWorkOperation("phase-1", {
       name: "Nuova lavorazione",
       description: "Descrizione nuova lavorazione",
@@ -291,6 +274,275 @@ describe("Checkpoint obbligatorio - fase-selection", () => {
 
     manager.removeWorkOperation("phase-1", "wo-1");
     expect(manager.getCheckpoint()?.phases[0].workOperations.length).toBe(0);
+  });
+
+  it("canApprove è false quando nessuna fase selezionata", () => {
+    const manager = new PhaseSelectionManager();
+    manager.createCheckpoint("Intervento di prova", [
+      {
+        id: "phase-1",
+        name: "Fase A",
+        description: "Desc",
+        phaseType: "edilizia",
+        source: "ai",
+        workOperations: [
+          { id: "wo-1", name: "Lavoro A", description: "Desc", source: "ai", selected: false },
+        ],
+        selected: false,
+      },
+    ]);
+
+    expect(manager.canApprove()).toBe(false);
+  });
+
+  it("canApprove è true quando almeno una fase e una lavorazione selezionate", () => {
+    const manager = new PhaseSelectionManager();
+    manager.createCheckpoint("Intervento di prova", [
+      {
+        id: "phase-1",
+        name: "Fase A",
+        description: "Desc",
+        phaseType: "edilizia",
+        source: "ai",
+        workOperations: [
+          { id: "wo-1", name: "Lavoro A", description: "Desc", source: "ai", selected: true },
+        ],
+        selected: true,
+      },
+    ]);
+
+    manager.togglePhase("phase-1");
+    expect(manager.canApprove()).toBe(true);
+  });
+
+  it("canApprove è false quando fase selezionata ma nessuna lavorazione", () => {
+    const manager = new PhaseSelectionManager();
+    manager.createCheckpoint("Intervento di prova", [
+      {
+        id: "phase-1",
+        name: "Fase A",
+        description: "Desc",
+        phaseType: "edilizia",
+        source: "ai",
+        workOperations: [
+          { id: "wo-1", name: "Lavoro A", description: "Desc", source: "ai", selected: false },
+        ],
+        selected: true,
+      },
+    ]);
+
+    manager.togglePhase("phase-1");
+    expect(manager.canApprove()).toBe(false);
+  });
+
+  it("approvate fallisce se nessuna fase selezionata", () => {
+    const manager = new PhaseSelectionManager();
+    manager.createCheckpoint("Intervento di prova", [
+      {
+        id: "phase-1",
+        name: "Fase A",
+        description: "Desc",
+        phaseType: "edilizia",
+        source: "ai",
+        workOperations: [],
+        selected: false,
+      },
+    ]);
+
+    expect(() => manager.approve()).toThrow(
+      "È necessario selezionare almeno una fase prima dell'approvazione"
+    );
+  });
+
+  it("approvate fallisce se fase selezionata ma nessuna lavorazione", () => {
+    const manager = new PhaseSelectionManager();
+    manager.createCheckpoint("Intervento di prova", [
+      {
+        id: "phase-1",
+        name: "Fase A",
+        description: "Desc",
+        phaseType: "edilizia",
+        source: "ai",
+        workOperations: [
+          { id: "wo-1", name: "Lavoro A", description: "Desc", source: "ai", selected: false },
+        ],
+        selected: true,
+      },
+    ]);
+
+    manager.togglePhase("phase-1");
+    expect(() => manager.approve()).toThrow(
+      'La fase "Fase A" deve avere almeno una lavorazione selezionata'
+    );
+  });
+
+  it("reorderPhases rifiuta identificativi duplicati", () => {
+    const manager = new PhaseSelectionManager();
+    manager.createCheckpoint("Intervento di prova", [
+      {
+        id: "phase-1",
+        name: "Fase A",
+        description: "Desc A",
+        phaseType: "edilizia",
+        source: "ai",
+        workOperations: [],
+        selected: false,
+      },
+      {
+        id: "phase-2",
+        name: "Fase B",
+        description: "Desc B",
+        phaseType: "edilizia",
+        source: "ai",
+        workOperations: [],
+        selected: false,
+      },
+    ]);
+
+    expect(() => manager.reorderPhases(["phase-1", "phase-1"])).toThrow(
+      "identificativi duplicati"
+    );
+  });
+
+  it("reorderPhases rifiuta identificativi mancanti", () => {
+    const manager = new PhaseSelectionManager();
+    manager.createCheckpoint("Intervento di prova", [
+      {
+        id: "phase-1",
+        name: "Fase A",
+        description: "Desc A",
+        phaseType: "edilizia",
+        source: "ai",
+        workOperations: [],
+        selected: false,
+      },
+      {
+        id: "phase-2",
+        name: "Fase B",
+        description: "Desc B",
+        phaseType: "edilizia",
+        source: "ai",
+        workOperations: [],
+        selected: false,
+      },
+    ]);
+
+    expect(() => manager.reorderPhases(["phase-1"])).toThrow(
+      "non contiene esattamente tutte le fasi esistenti"
+    );
+  });
+
+  it("reorderPhases riordina correttamente le fasi", () => {
+    const manager = new PhaseSelectionManager();
+    manager.createCheckpoint("Intervento di prova", [
+      {
+        id: "phase-1",
+        name: "Fase A",
+        description: "Desc A",
+        phaseType: "edilizia",
+        source: "ai",
+        workOperations: [],
+        selected: false,
+      },
+      {
+        id: "phase-2",
+        name: "Fase B",
+        description: "Desc B",
+        phaseType: "edilizia",
+        source: "ai",
+        workOperations: [],
+        selected: false,
+      },
+    ]);
+
+    manager.reorderPhases(["phase-2", "phase-1"]);
+    const phases = manager.getCheckpoint()?.phases;
+    expect(phases?.length).toBe(2);
+    expect(phases?.[0].id).toBe("phase-2");
+    expect(phases?.[1].id).toBe("phase-1");
+  });
+
+  it("modifica dopo approvazione invalida l'approvazione (togglePhase)", () => {
+    const manager = new PhaseSelectionManager();
+    manager.createCheckpoint("Intervento di prova", [
+      {
+        id: "phase-1",
+        name: "Fase A",
+        description: "Desc",
+        phaseType: "edilizia",
+        source: "ai",
+        workOperations: [
+          { id: "wo-1", name: "Lavoro A", description: "Desc", source: "ai", selected: true },
+        ],
+        selected: true,
+      },
+    ]);
+
+    manager.togglePhase("phase-1");
+    manager.approve();
+    expect(manager.canProceed()).toBe(true);
+
+    manager.togglePhase("phase-1");
+    expect(manager.canProceed()).toBe(false);
+    expect(manager.getCheckpoint()?.status).toBe("open");
+    expect(manager.getCheckpoint()?.approvedAt).toBeNull();
+  });
+
+  it("modifica dopo approvazione invalida l'approvazione (addPhase)", () => {
+    const manager = new PhaseSelectionManager();
+    manager.createCheckpoint("Intervento di prova", [
+      {
+        id: "phase-1",
+        name: "Fase A",
+        description: "Desc",
+        phaseType: "edilizia",
+        source: "ai",
+        workOperations: [
+          { id: "wo-1", name: "Lavoro A", description: "Desc", source: "ai", selected: true },
+        ],
+        selected: true,
+      },
+    ]);
+
+    manager.togglePhase("phase-1");
+    manager.approve();
+    expect(manager.canProceed()).toBe(true);
+
+    manager.addPhase({
+      name: "Fase B",
+      description: "Desc B",
+      phaseType: "edilizia",
+      source: "user",
+      workOperations: [],
+    });
+
+    expect(manager.canProceed()).toBe(false);
+    expect(manager.getCheckpoint()?.status).toBe("open");
+  });
+
+  it("modifica dopo approvazione invalida l'approvazione (toggleWorkOperation)", () => {
+    const manager = new PhaseSelectionManager();
+    manager.createCheckpoint("Intervento di prova", [
+      {
+        id: "phase-1",
+        name: "Fase A",
+        description: "Desc",
+        phaseType: "edilizia",
+        source: "ai",
+        workOperations: [
+          { id: "wo-1", name: "Lavoro A", description: "Desc", source: "ai", selected: true },
+        ],
+        selected: true,
+      },
+    ]);
+
+    manager.togglePhase("phase-1");
+    manager.approve();
+    expect(manager.canProceed()).toBe(true);
+
+    manager.toggleWorkOperation("phase-1", "wo-1");
+    expect(manager.canProceed()).toBe(false);
+    expect(manager.getCheckpoint()?.status).toBe("open");
   });
 });
 

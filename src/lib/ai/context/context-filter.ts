@@ -9,11 +9,11 @@
  * - Applica un allowlist esplicito dei campi richiesti per ogni operazione AI
  *   (solo i campi nell'allowlist vengono inclusi; tutto il resto è escluso).
  * - Ispeziona oggetti nidificati e array per dati sensibili.
- * - Non trunca mai silenziosamente dati strutturati in modo da alterarne il significato.
- * - Se il superamento di maxContextSize richiede la rimozione di campi,
- *   tali campi vengono esclusi e riportati nell'array restituito.
+ * - Non trunca mai silenziosamente dati strutturati in modo da alterarne
+ *   il significato. Se il superamento di maxContextSize richiede la rimozione
+ *   di campi, tali campi vengono esclusi e riportati nell'array restituito.
  * - Se un payload valido non può rientrare nel limite, segnala l'impossibilità
- *   di trasmettere senza modificare i dati originali.
+ *   di trasmettere senza modificare i dati originali (oversized: true).
  */
 
 import type {
@@ -36,10 +36,8 @@ export interface ContextFilterResult {
 /**
  * Campi del ProjectContext che costituiscono l'allowlist per l'operazione
  * di interpretazione del brief.
- * I campi non presenti in questa lista vengono esclusi a priori.
- * Questa lista è usata solo quando l'opzione allowedFields è esplicitamente
- * fornita; altrimenti tutti i campi del contesto sono considerati eleggibili
- * (salvo le esclusioni di privacy).
+ * I campi non presenti in questa lista vengono esclusi a priori quando
+ * allowedFields è esplicitamente fornito.
  */
 const BRIEF_OPERATION_ALLOWLIST: (keyof ProjectContext)[] = [
   "projectName",
@@ -53,8 +51,6 @@ const BRIEF_OPERATION_ALLOWLIST: (keyof ProjectContext)[] = [
   "siteCity",
   "siteProvince",
   "siteCap",
-  "catalogArchives",
-  "dsf2Sections",
 ];
 
 /**
@@ -73,6 +69,11 @@ const VAT_ID_PATTERN = /\b[0-9]{11}\b/g;
 const PHONE_PATTERN = /\b(?:\+39\s?)?(?:0\d{2,3}|3\d{2})\s?\d{6,7}\b/g;
 
 /**
+ * Pattern per rilevare numeri di fax italiani.
+ */
+const FAX_PATTERN = /\b(?:\+39\s?)?(?:0\d{2,3}|3\d{2})\s?\d{6,7}\b/g;
+
+/**
  * Pattern per rilevare indirizzi email.
  */
 const EMAIL_PATTERN = /\b[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\b/g;
@@ -81,6 +82,12 @@ const EMAIL_PATTERN = /\b[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\b/g;
  * Pattern per rilevare riferimenti a firme.
  */
 const SIGNATURE_PATTERN = /\b(firma|firmata|firmato|sottoscritto|firmatario)\b/gi;
+
+/**
+ * Pattern per rilevare nomi di persone italiani (Nome Cognome).
+ * Corrisponde a due parole maiuscole di almeno 4 caratteri ciascuna.
+ */
+const ITALIAN_NAME_PATTERN = /\b[A-Z][a-zàèìòù]{3,} [A-Z][a-zàèìòù]{3,}\b/g;
 
 /**
  * Crea una copia profonda di un valore, senza mutare l'originale.
@@ -106,12 +113,16 @@ function redactSensitiveText(text: string): string {
     .replace(TAX_ID_PATTERN, "[CODICE FISCALE OSCURATO]")
     .replace(VAT_ID_PATTERN, "[PARTITA IVA OSCURATA]")
     .replace(PHONE_PATTERN, "[TELEFONO OSCURATO]")
+    .replace(FAX_PATTERN, "[FAX OSCURATO]")
     .replace(EMAIL_PATTERN, "[EMAIL OSCURATA]")
+    .replace(ITALIAN_NAME_PATTERN, "[NOME OSCURATO]")
     .replace(SIGNATURE_PATTERN, "[FIRMA OSCURATA]");
 }
 
 /**
  * Redige dati sensibili in un valore ricorsivamente.
+ * Cammina attraverso oggetti e array annidati, sostituendo i dati personali
+ * trovati in qualsiasi stringa con placeholder anonimi.
  */
 function redactSensitiveValue(value: unknown): unknown {
   if (typeof value === "string") {
@@ -131,6 +142,21 @@ function redactSensitiveValue(value: unknown): unknown {
 }
 
 /**
+ * Controlla se una stringa contiene dati personali sensibili.
+ */
+function containsSensitiveData(text: string): boolean {
+  return (
+    TAX_ID_PATTERN.test(text) ||
+    VAT_ID_PATTERN.test(text) ||
+    PHONE_PATTERN.test(text) ||
+    FAX_PATTERN.test(text) ||
+    EMAIL_PATTERN.test(text) ||
+    ITALIAN_NAME_PATTERN.test(text) ||
+    SIGNATURE_PATTERN.test(text)
+  );
+}
+
+/**
  * Filtra un contesto progetto applicando le regole di minimizzazione.
  *
  * Per default usa un allowlist per l'operazione di brief: solo i campi
@@ -138,7 +164,7 @@ function redactSensitiveValue(value: unknown): unknown {
  * dall'allowlist vengono esclusi e riportati in excludedFields.
  *
  * I dati sensibili (nomi personali, indirizzi, codici fiscali, email,
- * telefoni, firme) vengono oscurati nei campi testuali, non semplicemente
+ * telefoni, fax, firme) vengono oscurati nei campi testuali, non semplicemente
  * rimossi, per preservare la struttura senza rivelare informazioni.
  *
  * Se maxContextSize è superato anche dopo l'esclusione dei campi non
@@ -187,65 +213,97 @@ export function filterProjectContext(
     }
   }
 
-  if (opts.excludeTaxIds || opts.excludePhoneNumbers || opts.excludeSignatures) {
-    if (filtered.workDescription) {
-      const before = filtered.workDescription;
-      let redacted = before;
-      let taxIdsRedacted = false;
-      let phoneNumbersRedacted = false;
-      let signaturesRedacted = false;
-      if (opts.excludeTaxIds) {
-        const beforeTax = redacted;
-        redacted = redacted.replace(TAX_ID_PATTERN, "[CODICE FISCALE OSCURATO]");
-        redacted = redacted.replace(VAT_ID_PATTERN, "[PARTITA IVA OSCURATA]");
-        taxIdsRedacted = redacted !== beforeTax;
-      }
-      if (opts.excludePhoneNumbers) {
-        const beforePhone = redacted;
-        redacted = redacted.replace(PHONE_PATTERN, "[TELEFONO OSCURATO]");
-        phoneNumbersRedacted = redacted !== beforePhone;
-      }
-      if (opts.excludeSignatures) {
-        const beforeSig = redacted;
-        redacted = redacted.replace(SIGNATURE_PATTERN, "[FIRMA OSCURATA]");
-        signaturesRedacted = redacted !== beforeSig;
-      }
-      if (redacted !== before) {
-        filtered.workDescription = redacted;
-        if (taxIdsRedacted) excludedFields.push("workDescription.taxIds");
-        if (phoneNumbersRedacted) excludedFields.push("workDescription.phoneNumbers");
-        if (signaturesRedacted) excludedFields.push("workDescription.signatures");
+  // Redact sensitive text in remaining string fields.
+  const needsRedaction =
+    opts.excludeTaxIds ||
+    opts.excludePhoneNumbers ||
+    opts.excludeSignatures ||
+    opts.excludePersonalNames;
+
+  if (needsRedaction && filtered.workDescription) {
+    const before = filtered.workDescription;
+    let redacted = before;
+    let taxIdsRedacted = false;
+    let phoneNumbersRedacted = false;
+    let signaturesRedacted = false;
+    let namesRedacted = false;
+
+    if (opts.excludeTaxIds) {
+      const beforeTax = redacted;
+      redacted = redacted.replace(TAX_ID_PATTERN, "[CODICE FISCALE OSCURATO]");
+      redacted = redacted.replace(VAT_ID_PATTERN, "[PARTITA IVA OSCURATA]");
+      taxIdsRedacted = redacted !== beforeTax;
+    }
+    if (opts.excludePhoneNumbers) {
+      const beforePhone = redacted;
+      redacted = redacted.replace(PHONE_PATTERN, "[TELEFONO OSCURATO]");
+      phoneNumbersRedacted = redacted !== beforePhone;
+    }
+    if (opts.excludeSignatures) {
+      const beforeSig = redacted;
+      redacted = redacted.replace(SIGNATURE_PATTERN, "[FIRMA OSCURATA]");
+      signaturesRedacted = redacted !== beforeSig;
+    }
+    if (opts.excludePersonalNames) {
+      const beforeNames = redacted;
+      redacted = redacted.replace(ITALIAN_NAME_PATTERN, "[NOME OSCURATO]");
+      namesRedacted = redacted !== beforeNames;
+    }
+
+    if (redacted !== before) {
+      filtered.workDescription = redacted;
+      if (taxIdsRedacted) excludedFields.push("workDescription.taxIds");
+      if (phoneNumbersRedacted) excludedFields.push("workDescription.phoneNumbers");
+      if (signaturesRedacted) excludedFields.push("workDescription.signatures");
+      if (namesRedacted) excludedFields.push("workDescription.names");
+    }
+  }
+
+  // Scan catalog archives for PII in nested records (only if any redaction is enabled)
+  if (
+    filtered.catalogArchives &&
+    (opts.excludeTaxIds ||
+      opts.excludePhoneNumbers ||
+      opts.excludeSignatures ||
+      opts.excludePersonalNames)
+  ) {
+    for (const archive of filtered.catalogArchives) {
+      if (archive.records) {
+        const beforeRecords = JSON.stringify(archive.records);
+        archive.records = archive.records.map((record) =>
+          redactSensitiveValue(record)
+        );
+        if (JSON.stringify(archive.records) !== beforeRecords) {
+          excludedFields.push(`catalogArchives.${archive.archiveId}.records`);
+        }
       }
     }
   }
 
-  if (opts.excludePrivateAddresses) {
-    if (filtered.siteAddress) {
-      excludedFields.push("siteAddress");
-      filtered.siteAddress = null;
-    }
-    if (filtered.siteCity) {
-      excludedFields.push("siteCity");
-      filtered.siteCity = null;
-    }
-    if (filtered.siteProvince) {
-      excludedFields.push("siteProvince");
-      filtered.siteProvince = null;
-    }
-    if (filtered.siteCap) {
-      excludedFields.push("siteCap");
-      filtered.siteCap = null;
+  // Scan dsf2Sections titles for PII (only if any redaction is enabled)
+  if (
+    filtered.dsf2Sections &&
+    (opts.excludeTaxIds ||
+      opts.excludePhoneNumbers ||
+      opts.excludeSignatures ||
+      opts.excludePersonalNames)
+  ) {
+    for (const section of filtered.dsf2Sections) {
+      if (section.title && containsSensitiveData(section.title)) {
+        excludedFields.push(`dsf2Sections.${section.id}.title`);
+        section.title = redactSensitiveText(section.title);
+      }
     }
   }
 
-  // Serializza per verificare la dimensione.
+  // Serializza per verificare la dimensione in byte UTF-8 del JSON finale.
   const ctxStr = JSON.stringify(filtered);
-  const originalSize = ctxStr.length;
+  const originalSize = new TextEncoder().encode(ctxStr).byteLength;
   let finalSize = originalSize;
   let truncated = false;
   let oversized = false;
 
-  if (opts.maxContextSize && ctxStr.length > opts.maxContextSize) {
+  if (opts.maxContextSize && originalSize > opts.maxContextSize) {
     truncated = true;
     // Rimuovi campi opzionali in ordine di priorità (prima i meno importanti)
     // fino a rientrare nel limite, senza mai troncare testi.
@@ -264,7 +322,8 @@ export function filterProjectContext(
     let currentFiltered = { ...filtered };
     for (const field of optionalFields) {
       const currentStr = JSON.stringify(currentFiltered);
-      if (currentStr.length <= opts.maxContextSize!) break;
+      if (new TextEncoder().encode(currentStr).byteLength <= opts.maxContextSize!)
+        break;
       if (currentFiltered[field] != null && currentFiltered[field] !== "") {
         excludedFields.push(`${field} (limite dimensione)`);
         (currentFiltered as any)[field] = null;
@@ -272,12 +331,12 @@ export function filterProjectContext(
     }
 
     const finalStr = JSON.stringify(currentFiltered);
-    finalSize = finalStr.length;
+    finalSize = new TextEncoder().encode(finalStr).byteLength;
 
     if (finalSize > opts.maxContextSize!) {
       oversized = true;
       excludedFields.push(
-        `payload supera maxContextSize di ${finalSize - opts.maxContextSize!} caratteri anche dopo aver escluso tutti i campi opzionali`
+        `payload supera maxContextSize di ${finalSize - opts.maxContextSize!} byte anche dopo aver escluso tutti i campi opzionali`
       );
     } else {
       // Applica la riduzione effettiva.

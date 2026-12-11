@@ -100,7 +100,10 @@ function AIAssistantPage() {
   const modelsService = React.useMemo(() => new ModelSelectionService(new ModelsService(openRouterClient)), [openRouterClient]);
   const connectionService = React.useMemo(() => new ConnectionService(openRouterClient, credentialProvider), [openRouterClient, credentialProvider]);
   const briefParser = React.useMemo(() => new BriefParser(completionService, modelsService), [completionService, modelsService]);
-  const pipelineManager = React.useMemo(() => new PipelineManager(), []);
+  const pipelineManager = React.useMemo(() => new PipelineManager({}, (stepId) => {
+    const cp = phaseSelectionManager.getCheckpoint();
+    return cp && cp.status === "approved" && stepId === "phase-selection";
+  }), []);
   const phaseSelectionManager = React.useMemo(() => new PhaseSelectionManager(), []);
 
   const [extractedData, setExtractedData] = React.useState<any>(null);
@@ -167,36 +170,78 @@ function AIAssistantPage() {
     setAnalyzing(true);
     setError(null);
 
-    // Costruisci il contesto da inviare usando i dati PSC filtrati
+    // Costruisci il contesto PSC dai dati del progetto aperto
+    let pscPreview: ProjectContext | null = null;
+    let excludedFields: string[] = [];
+    let oversized = false;
+
+    if (pscContext?.context) {
+      const result = filterProjectContext(pscContext.context, {
+        allowedFields: [
+          "projectName", "subject", "workType", "workDescription",
+          "durationDays", "startDate", "endDate", "worksAmount",
+          "siteCity", "siteProvince", "siteCap",
+          "catalogArchives", "dsf2Sections",
+        ],
+      });
+      pscPreview = result.context;
+      excludedFields = result.excludedFields;
+      oversized = result.oversized;
+    }
+
+    // Se il contesto è oversized, non aprire il dialog di consenso:
+    // il payload non può essere trasmesso.
+    if (oversized) {
+      setAnalyzing(false);
+      setError(
+        "Il contesto del progetto supera il limite massimo di dimensione. " +
+        "Non è possibile procedere alla trasmissione."
+      );
+      return;
+    }
+
+    // Costruisci il payload da inviare usando solo i dati filtrati
     const contextPayload: Record<string, unknown> = {
       intervention: description,
       timestamp: new Date().toISOString(),
     };
 
-    if (filteredContext?.context) {
+    if (pscPreview) {
       contextPayload.project = {
-        projectName: filteredContext.context.projectName,
-        subject: filteredContext.context.subject,
-        workType: filteredContext.context.workType,
-        workDescription: filteredContext.context.workDescription,
-        durationDays: filteredContext.context.durationDays,
-        worksAmount: filteredContext.context.worksAmount,
-        siteCity: filteredContext.context.siteCity,
-        siteProvince: filteredContext.context.siteProvince,
-        siteCap: filteredContext.context.siteCap,
+        projectName: pscPreview.projectName,
+        subject: pscPreview.subject,
+        workType: pscPreview.workType,
+        workDescription: pscPreview.workDescription,
+        durationDays: pscPreview.durationDays,
+        worksAmount: pscPreview.worksAmount,
+        siteCity: pscPreview.siteCity,
+        siteProvince: pscPreview.siteProvince,
+        siteCap: pscPreview.siteCap,
       };
-      contextPayload.archives = filteredContext.context.catalogArchives;
-      contextPayload.dsf2Sections = filteredContext.context.dsf2Sections;
-      contextPayload.excludedFields = filteredContext.excludedFields;
+      contextPayload.archives = pscPreview.catalogArchives;
+      contextPayload.dsf2Sections = pscPreview.dsf2Sections;
+      contextPayload.excludedFields = excludedFields;
     }
 
     const contextToSend = JSON.stringify(contextPayload, null, 2);
 
+    // Verifica finale: il payload serializzato non deve superare il limite
+    const payloadSize = new TextEncoder().encode(contextToSend).byteLength;
+    const maxSize = 12000; // DEFAULT_CONTEXT_FILTER_OPTIONS.maxContextSize
+    if (payloadSize > maxSize) {
+      setAnalyzing(false);
+      setError(
+        `Il payload da trasmettere supera il limite massimo (${payloadSize} byte > ${maxSize} byte). ` +
+        "Non è possibile procedere alla trasmissione."
+      );
+      return;
+    }
+
     setContextToSend(contextToSend);
     setContextFilterResult({
-      filtered: filteredContext?.context ?? null,
-      excludedFields: filteredContext?.excludedFields ?? [],
-      oversized: filteredContext?.oversized ?? false,
+      filtered: pscPreview ?? null,
+      excludedFields,
+      oversized: false,
     });
     setPrivacyDialogOpen(true);
   };

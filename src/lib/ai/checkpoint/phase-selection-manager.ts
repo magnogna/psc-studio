@@ -215,10 +215,36 @@ export class PhaseSelectionManager {
 
   /**
    * Riordina le fasi nell'ordine specificato.
+   *
+   * Accetta solo un ordinamento che contenga esattamente tutti gli
+   * identificativi esistenti. Rifiuta ordinamenti incompleti o non validi
+   * senza modificare lo stato originale.
    */
   reorderPhases(phaseIds: string[]): void {
     if (!this.checkpoint) throw new Error("Nessun checkpoint attivo");
     this.requireReopenIfApproved();
+
+    const existingIds = new Set(this.checkpoint.phases.map((p) => p.id));
+    const inputIds = new Set(phaseIds);
+
+    // Verifica che non ci siano duplicati nell'input
+    if (phaseIds.length !== inputIds.size) {
+      throw new Error("L'ordinamento contiene identificativi duplicati");
+    }
+
+    // Verifica che l'input contenga esattamente gli stessi ID esistenti
+    if (phaseIds.length !== existingIds.size) {
+      throw new Error(
+        "L'ordinamento non contiene esattamente tutte le fasi esistenti"
+      );
+    }
+
+    for (const id of phaseIds) {
+      if (!existingIds.has(id)) {
+        throw new Error(`Fase non trovata: ${id}`);
+      }
+    }
+
     const ordered = phaseIds.map((id) => {
       const phase = this.checkpoint.phases.find((p) => p.id === id);
       if (!phase) throw new Error(`Fase non trovata: ${id}`);

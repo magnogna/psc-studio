@@ -22,15 +22,26 @@ import type { CompletionResult } from "../../types";
 import { AIError } from "../errors/ai-errors";
 
 /**
+ * Funzione di validazione del checkpoint di fase.
+ * Restituisce true se il checkpoint per lo step specificato è stato
+ * effettivamente approvato tramite PhaseSelectionManager.approve().
+ * Questo impedisce che chiamate dirette a passCheckpoint() aggirino
+ * i controlli del PhaseSelectionManager.
+ */
+export type CheckpointValidator = (stepId: PipelineStepId) => boolean;
+
+/**
  * Gestore della pipeline.
  */
 export class PipelineManager {
   private state: PipelineState;
   private config: PipelineConfig;
   private listeners: Set<(state: PipelineState) => void> = new Set();
+  private checkpointValidator: CheckpointValidator | null = null;
 
-  constructor(config: Partial<PipelineConfig> = {}) {
+  constructor(config: Partial<PipelineConfig> = {}, checkpointValidator?: CheckpointValidator) {
     this.config = { ...DEFAULT_PIPELINE_CONFIG, ...config };
+    this.checkpointValidator = checkpointValidator ?? null;
     const initialSteps = new Map<PipelineStepId, PipelineStep>();
     for (const [id, stepDef] of Object.entries(PIPELINE_STEPS)) {
       initialSteps.set(id as PipelineStepId, {
@@ -51,6 +62,7 @@ export class PipelineManager {
       startedAt: null,
       completedAt: null,
     };
+    this.notify();
   }
 
   /**
@@ -182,6 +194,8 @@ export class PipelineManager {
    *
    * Il passaggio deve essere il corrente passo che richiede un checkpoint
    * e deve trovarsi nello stato "checkpoint-required".
+   * Il checkpoint deve essere stato effettivamente approvato tramite
+   * PhaseSelectionManager.approve() (verificato tramite checkpointValidator).
    */
   passCheckpoint(stepId: PipelineStepId): void {
     const step = this.state.steps.get(stepId);
@@ -199,6 +213,13 @@ export class PipelineManager {
         `Impossibile superare il checkpoint per ${stepId}: lo stato della pipeline è ${this.state.status}, non "checkpoint-required"`
       );
     }
+    // Verifica che il checkpoint sia stato effettivamente approvato
+    // tramite PhaseSelectionManager, non tramite chiamata diretta a passCheckpoint.
+    if (this.checkpointValidator && !this.checkpointValidator(stepId)) {
+      throw new Error(
+        `Impossibile superare il checkpoint per ${stepId}: il checkpoint non è stato approvato tramite PhaseSelectionManager`
+      );
+    }
 
     const steps = new Map(this.state.steps);
     steps.set(stepId, { ...step, checkpointPassed: true, status: "completed" });
@@ -207,6 +228,7 @@ export class PipelineManager {
       ...this.state,
       checkpointPassed: true,
       checkpointRequired: false,
+      status: "running",
       steps,
     };
     this.notify();

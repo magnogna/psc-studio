@@ -73,8 +73,12 @@ export interface ContextFilterOptions {
   excludePrivateAddresses: boolean;
   /** Escludi firme */
   excludeSignatures: boolean;
-  /** Limita dimensione massima contesto (caratteri) */
+  /** Limita dimensione massima contesto (byte UTF-8) */
   maxContextSize?: number;
+  /** Campi consentiti nell'allowlist per l'operazione specifica.
+   * Se non specificato, tutti i campi del contesto sono considerati eleggibili
+   * (salvo le esclusioni di privacy sottostanti). */
+  allowedFields?: (keyof ProjectContext)[];
 }
 
 export const DEFAULT_CONTEXT_FILTER_OPTIONS: ContextFilterOptions = {
