@@ -178,6 +178,12 @@ function AIAssistantPage() {
             <Link to="/archivio" className="text-sm text-muted-foreground hover:text-foreground">
               Archivio
             </Link>
+            <Link to="/impostazioni/migrazione" className="text-sm text-muted-foreground hover:text-foreground">
+              Migrazione
+            </Link>
+            <Link to="/impostazioni/vault" className="text-sm text-muted-foreground hover:text-foreground">
+              Sicurezza
+            </Link>
           </nav>
         </div>
       </header>

@@ -8,11 +8,12 @@ import {
   Scripts,
   type ErrorComponentProps,
 } from "@tanstack/react-router";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { reportPscError } from "../lib/error-reporting";
 import { Toaster } from "@/components/ui/sonner";
+import { vaultInitialization } from "../lib/vault";
 
 function NotFoundComponent() {
   return (
@@ -123,6 +124,30 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+  const [initializationStatus, setInitializationStatus] = useState<
+    "idle" | "initializing" | "done" | "error"
+  >("idle");
+
+  // Inizializzazione del vault all'avvio dell'applicazione (client-side only).
+  // useEffect non viene eseguito durante il SSR, quindi nessun accesso a
+  // IndexedDB avviene sul server. Gli archivi pubblici restano accessibili
+  // indipendentemente dallo stato di inizializzazione del vault.
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      setInitializationStatus("initializing");
+      try {
+        await vaultInitialization.initialize();
+        if (mounted) setInitializationStatus("done");
+      } catch (error) {
+        console.error("Inizializzazione del vault fallita:", error);
+        if (mounted) setInitializationStatus("error");
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   return (
     <QueryClientProvider client={queryClient}>

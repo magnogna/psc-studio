@@ -55,6 +55,9 @@ function Home() {
           <Link to="/archivio" className="flex items-center gap-1.5 text-sm opacity-80 hover:opacity-100">
             <Library className="h-4 w-4" /> Archivio
           </Link>
+          <Link to="/impostazioni/vault" className="flex items-center gap-1.5 text-sm opacity-80 hover:opacity-100">
+            <ShieldCheck className="h-4 w-4" /> Sicurezza
+          </Link>
         </div>
       </header>
 

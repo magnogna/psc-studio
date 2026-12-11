@@ -15,11 +15,18 @@ import { Route as ArchivioRouteImport } from './routes/archivio'
 import { Route as DocumentiRouteImport } from './routes/documenti'
 import { Route as DocumentoRouteImport } from './routes/documento'
 import { Route as StampaRouteImport } from './routes/stampa'
+import { Route as DocumentiNuovaRouteImport } from './routes/documenti.nuova'
 import { Route as DocumentoIndexRouteImport } from './routes/documento.index'
 import { Route as DocumentoGanttRouteImport } from './routes/documento.gantt'
 import { Route as DocumentoInserisciRouteImport } from './routes/documento.inserisci'
 import { Route as DocumentoRischiRouteImport } from './routes/documento.rischi'
+import { Route as ImpostazioniMigrazioneRouteImport } from './routes/impostazioni.migrazione'
+import { Route as ImpostazioniVaultRouteImport } from './routes/impostazioni.vault'
 import { Route as DocumentoSezioneIdRouteImport } from './routes/documento.sezione.$id'
+import { Route as ImpostazioniVaultCreaRouteImport } from './routes/impostazioni.vault.crea'
+import { Route as ImpostazioniVaultPasswordRouteImport } from './routes/impostazioni.vault.password'
+import { Route as ImpostazioniVaultRecuperaRouteImport } from './routes/impostazioni.vault.recupera'
+import { Route as ImpostazioniVaultSbloccaRouteImport } from './routes/impostazioni.vault.sblocca'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -51,6 +58,11 @@ const StampaRoute = StampaRouteImport.update({
   path: '/stampa',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DocumentiNuovaRoute = DocumentiNuovaRouteImport.update({
+  id: '/nuova',
+  path: '/nuova',
+  getParentRoute: () => DocumentiRoute,
+} as any)
 const DocumentoIndexRoute = DocumentoIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -71,50 +83,104 @@ const DocumentoRischiRoute = DocumentoRischiRouteImport.update({
   path: '/rischi',
   getParentRoute: () => DocumentoRoute,
 } as any)
+const ImpostazioniMigrazioneRoute = ImpostazioniMigrazioneRouteImport.update({
+  id: '/impostazioni/migrazione',
+  path: '/impostazioni/migrazione',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ImpostazioniVaultRoute = ImpostazioniVaultRouteImport.update({
+  id: '/impostazioni/vault',
+  path: '/impostazioni/vault',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const DocumentoSezioneIdRoute = DocumentoSezioneIdRouteImport.update({
   id: '/sezione/$id',
   path: '/sezione/$id',
   getParentRoute: () => DocumentoRoute,
 } as any)
+const ImpostazioniVaultCreaRoute = ImpostazioniVaultCreaRouteImport.update({
+  id: '/crea',
+  path: '/crea',
+  getParentRoute: () => ImpostazioniVaultRoute,
+} as any)
+const ImpostazioniVaultPasswordRoute =
+  ImpostazioniVaultPasswordRouteImport.update({
+    id: '/password',
+    path: '/password',
+    getParentRoute: () => ImpostazioniVaultRoute,
+  } as any)
+const ImpostazioniVaultRecuperaRoute =
+  ImpostazioniVaultRecuperaRouteImport.update({
+    id: '/recupera',
+    path: '/recupera',
+    getParentRoute: () => ImpostazioniVaultRoute,
+  } as any)
+const ImpostazioniVaultSbloccaRoute =
+  ImpostazioniVaultSbloccaRouteImport.update({
+    id: '/sblocca',
+    path: '/sblocca',
+    getParentRoute: () => ImpostazioniVaultRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/ai-assistant': typeof AiAssistantRoute
   '/archivio': typeof ArchivioRoute
-  '/documenti': typeof DocumentiRoute
+  '/documenti': typeof DocumentiRouteWithChildren
   '/documento': typeof DocumentoRouteWithChildren
   '/stampa': typeof StampaRoute
+  '/documenti/nuova': typeof DocumentiNuovaRoute
   '/documento/gantt': typeof DocumentoGanttRoute
   '/documento/inserisci': typeof DocumentoInserisciRoute
   '/documento/rischi': typeof DocumentoRischiRoute
+  '/impostazioni/migrazione': typeof ImpostazioniMigrazioneRoute
+  '/impostazioni/vault': typeof ImpostazioniVaultRouteWithChildren
   '/documento/': typeof DocumentoIndexRoute
   '/documento/sezione/$id': typeof DocumentoSezioneIdRoute
+  '/impostazioni/vault/crea': typeof ImpostazioniVaultCreaRoute
+  '/impostazioni/vault/password': typeof ImpostazioniVaultPasswordRoute
+  '/impostazioni/vault/recupera': typeof ImpostazioniVaultRecuperaRoute
+  '/impostazioni/vault/sblocca': typeof ImpostazioniVaultSbloccaRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/ai-assistant': typeof AiAssistantRoute
   '/archivio': typeof ArchivioRoute
-  '/documenti': typeof DocumentiRoute
+  '/documenti': typeof DocumentiRouteWithChildren
   '/stampa': typeof StampaRoute
+  '/documenti/nuova': typeof DocumentiNuovaRoute
   '/documento/gantt': typeof DocumentoGanttRoute
   '/documento/inserisci': typeof DocumentoInserisciRoute
   '/documento/rischi': typeof DocumentoRischiRoute
+  '/impostazioni/migrazione': typeof ImpostazioniMigrazioneRoute
+  '/impostazioni/vault': typeof ImpostazioniVaultRouteWithChildren
   '/documento': typeof DocumentoIndexRoute
   '/documento/sezione/$id': typeof DocumentoSezioneIdRoute
+  '/impostazioni/vault/crea': typeof ImpostazioniVaultCreaRoute
+  '/impostazioni/vault/password': typeof ImpostazioniVaultPasswordRoute
+  '/impostazioni/vault/recupera': typeof ImpostazioniVaultRecuperaRoute
+  '/impostazioni/vault/sblocca': typeof ImpostazioniVaultSbloccaRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/ai-assistant': typeof AiAssistantRoute
   '/archivio': typeof ArchivioRoute
-  '/documenti': typeof DocumentiRoute
+  '/documenti': typeof DocumentiRouteWithChildren
   '/documento': typeof DocumentoRouteWithChildren
   '/stampa': typeof StampaRoute
+  '/documenti/nuova': typeof DocumentiNuovaRoute
   '/documento/gantt': typeof DocumentoGanttRoute
   '/documento/inserisci': typeof DocumentoInserisciRoute
   '/documento/rischi': typeof DocumentoRischiRoute
+  '/impostazioni/migrazione': typeof ImpostazioniMigrazioneRoute
+  '/impostazioni/vault': typeof ImpostazioniVaultRouteWithChildren
   '/documento/': typeof DocumentoIndexRoute
   '/documento/sezione/$id': typeof DocumentoSezioneIdRoute
+  '/impostazioni/vault/crea': typeof ImpostazioniVaultCreaRoute
+  '/impostazioni/vault/password': typeof ImpostazioniVaultPasswordRoute
+  '/impostazioni/vault/recupera': typeof ImpostazioniVaultRecuperaRoute
+  '/impostazioni/vault/sblocca': typeof ImpostazioniVaultSbloccaRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -125,11 +191,18 @@ export interface FileRouteTypes {
     | '/documenti'
     | '/documento'
     | '/stampa'
+    | '/documenti/nuova'
     | '/documento/gantt'
     | '/documento/inserisci'
     | '/documento/rischi'
+    | '/impostazioni/migrazione'
+    | '/impostazioni/vault'
     | '/documento/'
     | '/documento/sezione/$id'
+    | '/impostazioni/vault/crea'
+    | '/impostazioni/vault/password'
+    | '/impostazioni/vault/recupera'
+    | '/impostazioni/vault/sblocca'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -137,11 +210,18 @@ export interface FileRouteTypes {
     | '/archivio'
     | '/documenti'
     | '/stampa'
+    | '/documenti/nuova'
     | '/documento/gantt'
     | '/documento/inserisci'
     | '/documento/rischi'
+    | '/impostazioni/migrazione'
+    | '/impostazioni/vault'
     | '/documento'
     | '/documento/sezione/$id'
+    | '/impostazioni/vault/crea'
+    | '/impostazioni/vault/password'
+    | '/impostazioni/vault/recupera'
+    | '/impostazioni/vault/sblocca'
   id:
     | '__root__'
     | '/'
@@ -150,20 +230,29 @@ export interface FileRouteTypes {
     | '/documenti'
     | '/documento'
     | '/stampa'
+    | '/documenti/nuova'
     | '/documento/gantt'
     | '/documento/inserisci'
     | '/documento/rischi'
+    | '/impostazioni/migrazione'
+    | '/impostazioni/vault'
     | '/documento/'
     | '/documento/sezione/$id'
+    | '/impostazioni/vault/crea'
+    | '/impostazioni/vault/password'
+    | '/impostazioni/vault/recupera'
+    | '/impostazioni/vault/sblocca'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AiAssistantRoute: typeof AiAssistantRoute
   ArchivioRoute: typeof ArchivioRoute
-  DocumentiRoute: typeof DocumentiRoute
+  DocumentiRoute: typeof DocumentiRouteWithChildren
   DocumentoRoute: typeof DocumentoRouteWithChildren
   StampaRoute: typeof StampaRoute
+  ImpostazioniMigrazioneRoute: typeof ImpostazioniMigrazioneRoute
+  ImpostazioniVaultRoute: typeof ImpostazioniVaultRouteWithChildren
 }
 
 declare module '@tanstack/react-router' {
@@ -210,6 +299,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof StampaRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/documenti/nuova': {
+      id: '/documenti/nuova'
+      path: '/nuova'
+      fullPath: '/documenti/nuova'
+      preLoaderRoute: typeof DocumentiNuovaRouteImport
+      parentRoute: typeof DocumentiRoute
+    }
     '/documento/': {
       id: '/documento/'
       path: '/'
@@ -238,6 +334,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DocumentoRischiRouteImport
       parentRoute: typeof DocumentoRoute
     }
+    '/impostazioni/migrazione': {
+      id: '/impostazioni/migrazione'
+      path: '/impostazioni/migrazione'
+      fullPath: '/impostazioni/migrazione'
+      preLoaderRoute: typeof ImpostazioniMigrazioneRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/impostazioni/vault': {
+      id: '/impostazioni/vault'
+      path: '/impostazioni/vault'
+      fullPath: '/impostazioni/vault'
+      preLoaderRoute: typeof ImpostazioniVaultRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/documento/sezione/$id': {
       id: '/documento/sezione/$id'
       path: '/sezione/$id'
@@ -245,8 +355,48 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DocumentoSezioneIdRouteImport
       parentRoute: typeof DocumentoRoute
     }
+    '/impostazioni/vault/crea': {
+      id: '/impostazioni/vault/crea'
+      path: '/crea'
+      fullPath: '/impostazioni/vault/crea'
+      preLoaderRoute: typeof ImpostazioniVaultCreaRouteImport
+      parentRoute: typeof ImpostazioniVaultRoute
+    }
+    '/impostazioni/vault/password': {
+      id: '/impostazioni/vault/password'
+      path: '/password'
+      fullPath: '/impostazioni/vault/password'
+      preLoaderRoute: typeof ImpostazioniVaultPasswordRouteImport
+      parentRoute: typeof ImpostazioniVaultRoute
+    }
+    '/impostazioni/vault/recupera': {
+      id: '/impostazioni/vault/recupera'
+      path: '/recupera'
+      fullPath: '/impostazioni/vault/recupera'
+      preLoaderRoute: typeof ImpostazioniVaultRecuperaRouteImport
+      parentRoute: typeof ImpostazioniVaultRoute
+    }
+    '/impostazioni/vault/sblocca': {
+      id: '/impostazioni/vault/sblocca'
+      path: '/sblocca'
+      fullPath: '/impostazioni/vault/sblocca'
+      preLoaderRoute: typeof ImpostazioniVaultSbloccaRouteImport
+      parentRoute: typeof ImpostazioniVaultRoute
+    }
   }
 }
+
+interface DocumentiRouteChildren {
+  DocumentiNuovaRoute: typeof DocumentiNuovaRoute
+}
+
+const DocumentiRouteChildren: DocumentiRouteChildren = {
+  DocumentiNuovaRoute: DocumentiNuovaRoute,
+}
+
+const DocumentiRouteWithChildren = DocumentiRoute._addFileChildren(
+  DocumentiRouteChildren,
+)
 
 interface DocumentoRouteChildren {
   DocumentoGanttRoute: typeof DocumentoGanttRoute
@@ -268,14 +418,43 @@ const DocumentoRouteWithChildren = DocumentoRoute._addFileChildren(
   DocumentoRouteChildren,
 )
 
+interface ImpostazioniVaultRouteChildren {
+  ImpostazioniVaultCreaRoute: typeof ImpostazioniVaultCreaRoute
+  ImpostazioniVaultPasswordRoute: typeof ImpostazioniVaultPasswordRoute
+  ImpostazioniVaultRecuperaRoute: typeof ImpostazioniVaultRecuperaRoute
+  ImpostazioniVaultSbloccaRoute: typeof ImpostazioniVaultSbloccaRoute
+}
+
+const ImpostazioniVaultRouteChildren: ImpostazioniVaultRouteChildren = {
+  ImpostazioniVaultCreaRoute: ImpostazioniVaultCreaRoute,
+  ImpostazioniVaultPasswordRoute: ImpostazioniVaultPasswordRoute,
+  ImpostazioniVaultRecuperaRoute: ImpostazioniVaultRecuperaRoute,
+  ImpostazioniVaultSbloccaRoute: ImpostazioniVaultSbloccaRoute,
+}
+
+const ImpostazioniVaultRouteWithChildren =
+  ImpostazioniVaultRoute._addFileChildren(ImpostazioniVaultRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AiAssistantRoute: AiAssistantRoute,
   ArchivioRoute: ArchivioRoute,
-  DocumentiRoute: DocumentiRoute,
+  DocumentiRoute: DocumentiRouteWithChildren,
   DocumentoRoute: DocumentoRouteWithChildren,
   StampaRoute: StampaRoute,
+  ImpostazioniMigrazioneRoute: ImpostazioniMigrazioneRoute,
+  ImpostazioniVaultRoute: ImpostazioniVaultRouteWithChildren,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
+
+import type { getRouter } from './router.tsx'
+import type { startInstance } from './start.ts'
+declare module '@tanstack/react-start' {
+  interface Register {
+    ssr: true
+    router: Awaited<ReturnType<typeof getRouter>>
+    config: Awaited<ReturnType<typeof startInstance.getOptions>>
+  }
+}

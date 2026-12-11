@@ -6,30 +6,26 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
-
-interface DocumentTemplate {
-  id: string;
-  code: string;
-  title: string;
-  role: string;
-  category: string;
-  description: string;
-  version: string;
-  status: "draft" | "published" | "archived";
-}
+import {
+  CatalogEntry,
+  getAllCatalogEntries,
+} from "@/lib/document-draft";
 
 interface DocumentCatalogProps {
-  templates: DocumentTemplate[];
-  onSelectTemplate: (template: DocumentTemplate) => void;
-  loading: boolean;
+  onSelectTemplate: (template: CatalogEntry) => void;
+  loading?: boolean;
 }
 
 export function DocumentCatalog({
-  templates,
   onSelectTemplate,
-  loading,
+  loading = false,
 }: DocumentCatalogProps) {
   const [filter, setFilter] = React.useState<string>("");
+  const [templates, setTemplates] = React.useState<CatalogEntry[]>([]);
+
+  React.useEffect(() => {
+    setTemplates(getAllCatalogEntries());
+  }, []);
 
   const filteredTemplates = templates.filter((t) =>
     t.title.toLowerCase().includes(filter.toLowerCase()) ||
@@ -75,7 +71,7 @@ export function DocumentCatalog({
               className="cursor-pointer hover:border-primary/50 transition-colors"
             >
               <CardHeader>
-                <CardTitle className="text-sm font-medium">{template.title}</CardTitle>
+                <CardTitle className="text-sm font-semibold">{template.title}</CardTitle>
                 <div className="flex items-center gap-1 text-xs text-muted-foreground">
                   <Badge variant="outline" size="xs">{template.role}</Badge>
                   <Badge variant="outline" size="xs">{template.category}</Badge>
@@ -89,7 +85,7 @@ export function DocumentCatalog({
               </CardHeader>
               <CardContent>
                 <p className="text-xs text-muted-foreground mb-2">
-                  {template.description}
+                  {template.purpose}
                 </p>
                 <div className="flex items-center justify-between text-xs text-muted-foreground">
                   <span>Versione {template.version}</span>
