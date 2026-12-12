@@ -20,13 +20,9 @@ import type { ArchiveData } from "@/lib/archives/types";
 
 // Helper per creare un elemento XML simulato
 function createElement(attributes: Record<string, string>): Element {
-  const doc = new DOMParser().parseFromString(
-    `<root ${Object.entries(attributes)
-      .map(([k, v]) => `${k}="${v}"`)
-      .join(" ")} />`,
-    "application/xml"
-  );
-  return doc.documentElement;
+  return {
+    getAttribute: (name: string) => attributes[name] ?? null,
+  } as unknown as Element;
 }
 
 // Helper per creare un Dsf2File simulato
@@ -119,7 +115,9 @@ describe("buildProjectContext - estrazione dati progetto", () => {
       },
     ]);
 
-    const result = buildProjectContext(file, createGetDoc(file.sections), []);
+    const result = buildProjectContext(file, createGetDoc(file.sections), [], {
+      excludePersonalNames: false,
+    });
 
     expect(result.context).not.toBeNull();
     const ctx = result.context!;
@@ -279,7 +277,9 @@ describe("buildProjectContext - DSF2 field name corrections", () => {
       },
     ]);
 
-    const result = buildProjectContext(file, createGetDoc(file.sections), []);
+    const result = buildProjectContext(file, createGetDoc(file.sections), [], {
+      excludePersonalNames: false,
+    });
 
     expect(result.context.worksManager).toBe("Maria Verdi");
   });
@@ -298,7 +298,9 @@ describe("buildProjectContext - DSF2 field name corrections", () => {
       },
     ]);
 
-    const result = buildProjectContext(file, createGetDoc(file.sections), []);
+    const result = buildProjectContext(file, createGetDoc(file.sections), [], {
+      excludePersonalNames: false,
+    });
 
     // RagSociale non presente, dovrebbe usare PersNome/PersCogn come fallback
     expect(result.context.client).toBe("Laura Bianchi");
