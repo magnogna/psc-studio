@@ -20,26 +20,13 @@ import {
 interface PrivacyConsentProps {
   isOpen: boolean;
   onClose: () => void;
-  onConfirm: (contextToSend: string) => void;
+  onConfirm: (contextToSend: string) => Promise<void>;
   operation: string;
   modelName: string;
   contextToSend: string;
   excludedData: string[];
   onContextChange: (context: string) => void;
-}
-
-/**
- * Calcola un hash semplice del contenuto per rilevare modifiche
- * al payload dopo che il consenso è stato espresso.
- */
-function hashContent(content: string): string {
-  let hash = 0;
-  for (let i = 0; i < content.length; i++) {
-    const char = content.charCodeAt(i);
-    hash = (hash << 5) - hash + char;
-    hash = hash & hash;
-  }
-  return hash.toString();
+  analyzing: boolean;
 }
 
 export function PrivacyConsentDialog({
@@ -54,38 +41,88 @@ export function PrivacyConsentDialog({
 }: PrivacyConsentProps) {
   const [hasConsented, setHasConsented] = React.useState(false);
   const [consentedPayload, setConsentedPayload] = React.useState<string | null>(null);
+  const [consentedOperation, setConsentedOperation] = React.useState<string | null>(null);
+  const [consentedModel, setConsentedModel] = React.useState<string | null>(null);
+  // Synchronous guard (React ref, not state) to prevent double-clicks
+  // even when React batches state updates in React 19.
+  const isSubmittingRef = React.useRef(false);
 
-  // Reset consent when dialog opens/closes (covers close, cancel, reopen).
+  // Reset consenso quando il dialogo si apre (copre close, cancel, riapertura).
   React.useEffect(() => {
     if (isOpen) {
       setHasConsented(false);
       setConsentedPayload(null);
+      setConsentedOperation(null);
+      setConsentedModel(null);
     }
   }, [isOpen]);
 
-  // Invalidate consent if the payload changes after consent was given.
+  // Invalida il consenso se il payload cambia dopo che il consenso è stato dato.
   React.useEffect(() => {
-    if (hasConsented && consentedPayload !== null && consentedPayload !== contextToSend) {
+    if (
+      hasConsented &&
+      consentedPayload !== null &&
+      consentedPayload !== contextToSend
+    ) {
       setHasConsented(false);
       setConsentedPayload(null);
     }
   }, [contextToSend, hasConsented, consentedPayload]);
 
+  // Invalida il consenso se l'operazione cambia dopo il consenso.
+  React.useEffect(() => {
+    if (
+      hasConsented &&
+      consentedOperation !== null &&
+      consentedOperation !== operation
+    ) {
+      setHasConsented(false);
+      setConsentedPayload(null);
+      setConsentedOperation(null);
+    }
+  }, [operation, hasConsented, consentedOperation]);
+
+  // Invalida il consenso se il modello cambia dopo il consenso.
+  React.useEffect(() => {
+    if (
+      hasConsented &&
+      consentedModel !== null &&
+      consentedModel !== modelName
+    ) {
+      setHasConsented(false);
+      setConsentedPayload(null);
+      setConsentedModel(null);
+    }
+  }, [modelName, hasConsented, consentedModel]);
+
   const handleConsentChange = (checked: boolean) => {
     setHasConsented(checked);
     if (checked) {
       setConsentedPayload(contextToSend);
+      setConsentedOperation(operation);
+      setConsentedModel(modelName);
     } else {
       setConsentedPayload(null);
+      setConsentedOperation(null);
+      setConsentedModel(null);
     }
   };
 
-  const handleConfirm = () => {
-    if (!hasConsented || !consentedPayload) {
+  const handleConfirm = async () => {
+    if (!hasConsented || !consentedPayload || isSubmittingRef.current || analyzing) {
       return;
     }
-    onConfirm(consentedPayload);
-    onClose();
+    isSubmittingRef.current = true;
+    try {
+      await onConfirm(consentedPayload);
+    } finally {
+      isSubmittingRef.current = false;
+      // Il consenso viene consumato una sola volta: per ritentare serve nuovo consenso esplicito.
+      setHasConsented(false);
+      setConsentedPayload(null);
+      setConsentedOperation(null);
+      setConsentedModel(null);
+    }
   };
 
   const handleContextChange = (next: string) => {
@@ -93,11 +130,15 @@ export function PrivacyConsentDialog({
     if (hasConsented) {
       setHasConsented(false);
       setConsentedPayload(null);
+      setConsentedOperation(null);
+      setConsentedModel(null);
     }
   };
 
   const consentInvalidated =
-    hasConsented && consentedPayload !== null && consentedPayload !== contextToSend;
+    hasConsented &&
+    consentedPayload !== null &&
+    consentedPayload !== contextToSend;
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose} modal>
@@ -177,9 +218,17 @@ export function PrivacyConsentDialog({
           <Button
             variant="primary"
             onClick={handleConfirm}
-            disabled={!hasConsented || consentInvalidated}
+            disabled={!hasConsented || consentInvalidated || isSubmittingRef.current || analyzing}
           >
-            {hasConsented && !consentInvalidated ? "Conferma e invia" : "Autorizza e invia"}
+            {isSubmittingRef.current ? (
+              <>
+                Invio in corso...
+              </>
+            ) : hasConsented && !consentInvalidated ? (
+              "Conferma e invia"
+            ) : (
+              "Autorizza e invia"
+            )}
           </Button>
         </DialogFooter>
       </DialogContent>

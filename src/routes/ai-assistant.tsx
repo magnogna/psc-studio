@@ -82,6 +82,7 @@ function AIAssistantPage() {
   const [error, setError] = React.useState<string | null>(null);
   const [privacyDialogOpen, setPrivacyDialogOpen] = React.useState(false);
   const [contextToSend, setContextToSend] = React.useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [contextFilterResult, setContextFilterResult] = React.useState<{
     filtered: ProjectContext | null;
     excludedFields: string[];
@@ -247,6 +248,10 @@ function AIAssistantPage() {
   };
 
   const handlePrivacyConfirm = async (contextToSend: string) => {
+    if (isSubmitting) {
+      return;
+    }
+    setIsSubmitting(true);
     setPrivacyDialogOpen(false);
     setAnalyzing(true);
 
@@ -261,6 +266,7 @@ function AIAssistantPage() {
       setError(e instanceof Error ? e.message : "Errore sconosciuto");
       toast.error("Analisi fallita", { description: e instanceof Error ? e.message : String(e) });
     } finally {
+      setIsSubmitting(false);
       setAnalyzing(false);
     }
   };
@@ -513,6 +519,7 @@ function AIAssistantPage() {
           ...(contextFilterResult?.excludedFields ?? []),
         ]}
         onContextChange={(context) => setContextToSend(context)}
+        analyzing={analyzing || isSubmitting}
       />
     </main>
   );
