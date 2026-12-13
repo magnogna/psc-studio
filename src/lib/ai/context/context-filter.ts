@@ -55,6 +55,7 @@ const BRIEF_OPERATION_ALLOWLIST: (keyof ProjectContext)[] = [
 
 /**
  * Pattern per rilevare codici fiscali italiani (16 caratteri alfanumerici).
+ * Nessun flag 'g': usato con .test() (stateless) e .replaceAll() (sostituisce tutte le occorrenze).
  */
 const TAX_ID_PATTERN = /\b[A-Z]{6}[0-9]{2}[A-Z][0-9]{2}[A-Z][0-9]{3}[A-Z]\b/g;
 
@@ -143,16 +144,20 @@ function redactSensitiveValue(value: unknown): unknown {
 
 /**
  * Controlla se una stringa contiene dati personali sensibili.
+ * Usa copie non-global dei pattern per evitare problemi di stato
+ * con lastIndex delle regex globali durante chiamate ripetute a .test().
  */
 function containsSensitiveData(text: string): boolean {
+  const nonGlobal = (pattern: RegExp) =>
+    new RegExp(pattern.source, pattern.flags.replace(/g/g, ""));
   return (
-    TAX_ID_PATTERN.test(text) ||
-    VAT_ID_PATTERN.test(text) ||
-    PHONE_PATTERN.test(text) ||
-    FAX_PATTERN.test(text) ||
-    EMAIL_PATTERN.test(text) ||
-    ITALIAN_NAME_PATTERN.test(text) ||
-    SIGNATURE_PATTERN.test(text)
+    nonGlobal(TAX_ID_PATTERN).test(text) ||
+    nonGlobal(VAT_ID_PATTERN).test(text) ||
+    nonGlobal(PHONE_PATTERN).test(text) ||
+    nonGlobal(FAX_PATTERN).test(text) ||
+    nonGlobal(EMAIL_PATTERN).test(text) ||
+    nonGlobal(ITALIAN_NAME_PATTERN).test(text) ||
+    nonGlobal(SIGNATURE_PATTERN).test(text)
   );
 }
 

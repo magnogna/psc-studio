@@ -100,11 +100,11 @@ function AIAssistantPage() {
   const modelsService = React.useMemo(() => new ModelSelectionService(new ModelsService(openRouterClient)), [openRouterClient]);
   const connectionService = React.useMemo(() => new ConnectionService(openRouterClient, credentialProvider), [openRouterClient, credentialProvider]);
   const briefParser = React.useMemo(() => new BriefParser(completionService, modelsService), [completionService, modelsService]);
+  const phaseSelectionManager = React.useMemo(() => new PhaseSelectionManager(), []);
   const pipelineManager = React.useMemo(() => new PipelineManager({}, (stepId) => {
     const cp = phaseSelectionManager.getCheckpoint();
     return cp && cp.status === "approved" && stepId === "phase-selection";
   }), []);
-  const phaseSelectionManager = React.useMemo(() => new PhaseSelectionManager(), []);
 
   const [extractedData, setExtractedData] = React.useState<any>(null);
   const [pipelineState, setPipelineState] = React.useState<any>(pipelineManager.getState());

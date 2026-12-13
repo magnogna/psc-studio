@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import { Loader2 } from "lucide.react";
+import { Loader2 } from "lucide-react";
 import type { PhaseProposal, WorkOperationProposal } from "@/lib/ai/checkpoint/phase-selection-types";
 
 interface PhaseSelectionCheckpointProps {
@@ -180,14 +180,13 @@ export function PhaseSelectionCheckpoint({
                   onCheckedChange={() => onTogglePhase(phase.id)}
                   aria-label={`Seleziona fase ${phase.name}`}
                 />
-                {isEditMode(phaseId, "phaseName") ? (
+                {isEditMode(phase.id, "phaseName") ? (
                   <div className="flex items-center gap-2">
                     <Input
                       id={`edit-phase-name-${phase.id}`}
                       value={editState.value}
                       onChange={handleEditChange}
                       onKeyDown={handleEditKeyDown}
-                      onBlur={handleEditSave}
                       autoFocus
                       className="text-sm font-medium text-foreground w-40"
                     />
@@ -228,17 +227,16 @@ export function PhaseSelectionCheckpoint({
             <CardContent className="p-3">
               <div className="space-y-3">
                 {/* Descrizione */}
-                <label htmlField={`desc-${phase.id}`} className="text-xs font-medium text-muted-foreground w-20">
+                <label htmlFor={`desc-${phase.id}`} className="text-xs font-medium text-muted-foreground w-20">
                   Descrizione:
                 </label>
-                {isEditMode(phaseId, "phaseDesc") ? (
+                {isEditMode(phase.id, "phaseDesc") ? (
                   <div className="flex items-center gap-2">
                     <Input
                       id={`edit-phase-desc-${phase.id}`}
                       value={editState.value}
                       onChange={handleEditChange}
                       onKeyDown={handleEditKeyDown}
-                      onBlur={handleEditSave}
                       autoFocus
                       className="text-sm text-sm w-64"
                     />
@@ -292,14 +290,13 @@ export function PhaseSelectionCheckpoint({
                           />
                           <div className="flex-1">
                             <div className="flex items-center gap-2">
-                              {isEditMode(phaseId, "workOpName", wo.id) ? (
+                              {isEditMode(phase.id, "workOpName", wo.id) ? (
                                 <div className="flex items-center gap-2">
                                   <Input
                                     id={`edit-wo-name-${wo.id}`}
                                     value={editState.value}
                                     onChange={handleEditChange}
                                     onKeyDown={handleEditKeyDown}
-                                    onBlur={handleEditSave}
                                     autoFocus
                                     className="text-sm font-medium text-sm w-40"
                                   />
@@ -339,7 +336,55 @@ export function PhaseSelectionCheckpoint({
                             <label className="text-xs font-medium text-muted-foreground w-20">
                               Descrizione:
                             </label>
-                            <span className="text-sm">{wo.description || "—"}</span>
+                            {isEditMode(phase.id, "workOpDesc", wo.id) ? (
+                              <div className="flex items-center gap-2">
+                                <Input
+                                  id={`edit-wo-desc-${wo.id}`}
+                                  value={editState.value}
+                                  onChange={handleEditChange}
+                                  onKeyDown={handleEditKeyDown}
+                                  autoFocus
+                                  className="text-sm text-sm w-64"
+                                />
+                                <div className="flex items-center gap-1">
+                                  <Button
+                                    variant="size-sm"
+                                    onClick={handleEditSave}
+                                    disabled={!editState.value.trim()}
+                                    className="text-xs px-2 py-1"
+                                  >
+                                    Salva
+                                  </Button>
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={handleEditCancel}
+                                    className="text-xs px-2 py-1"
+                                  >
+                                    Annulla
+                                  </Button>
+                                </div>
+                              </div>
+                            ) : wo.description ? (
+                              <>
+                                <span className="text-sm">{wo.description}</span>
+                                <button
+                                  id={`edit-wo-desc-${wo.id}`}
+                                  onClick={() => handleEditStart("workOpDesc", phase.id, wo.description || "", wo.id)}
+                                  className="text-xs text-primary underline underline-offset-4 hover:text-primary/80"
+                                >
+                                  Modifica
+                                </button>
+                              </>
+                            ) : (
+                              <button
+                                id={`add-wo-desc-${wo.id}`}
+                                onClick={() => handleEditStart("workOpDesc", phase.id, "", wo.id)}
+                                className="text-xs text-primary underline underline-offset-4 hover:text-primary/80"
+                              >
+                                Aggiungi descrizione
+                              </button>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -349,8 +394,7 @@ export function PhaseSelectionCheckpoint({
               </CardContent>
             </Card>
           ))}
-        </div>
-
+        
         <div className="flex items-center gap-2 mt-4">
           <Button
             id="add-phase-btn"
