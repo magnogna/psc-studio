@@ -381,3 +381,183 @@ describe("Context filter - nested objects and arrays", () => {
   });
 });
 
+describe("Context filter - casi avversari e annidamento profondo", () => {
+  it("redige multiple tipologie PII nella stessa stringa", () => {
+    const context: ProjectContext = {
+      ...baseContext,
+      workDescription:
+        "Contattare Mario Rossi al 3331234567, email mario.rossi@pec.it, " +
+        "CF RSSMRA80A01H501U, P.IVA 12345678901, firma apposta.",
+    };
+
+    const result: ContextFilterResult = filterProjectContext(context, {
+      excludePersonalNames: true,
+      excludeTaxIds: true,
+      excludePhoneNumbers: true,
+      excludeSignatures: true,
+    });
+
+    const desc = result.context.workDescription!;
+    // Nessun dato personale originale dovrebbe rimanere in chiaro
+    expect(desc).not.toContain("Mario Rossi");
+    expect(desc).not.toContain("3331234567");
+    expect(desc).not.toContain("RSSMRA80A01H501U");
+    expect(desc).not.toContain("12345678901");
+    // I placeholder di redazione dovrebbero essere presenti
+    expect(desc).toContain("[NOME OSCURATO]");
+    expect(desc).toContain("[TELEFONO OSCURATO]");
+    expect(desc).toContain("[CODICE FISCALE OSCURATO]");
+    expect(desc).toContain("[PARTITA IVA OSCURATA]");
+    expect(desc).toContain("[FIRMA OSCURATA]");
+  });
+
+  it("redige PII in oggetti annidati profondamente", () => {
+    const context: ProjectContext = {
+      ...baseContext,
+      catalogArchives: [
+        {
+          archiveId: "arch-1",
+          archiveName: "Catalogo Test",
+          version: "1.0.0",
+          recordCount: 1,
+          updatedAt: "2026-01-01T00:00:00Z",
+          schemaVersion: "1.0",
+          records: [
+            {
+              id: "rec-1",
+              metadata: {
+                proprietario: {
+                  nome: "Mario Rossi",
+                  contatti: {
+                    telefono: "3331234567",
+                    email: "mario.rossi@example.com",
+                  },
+                },
+                indirizzo: "Via Roma 123",
+              },
+            },
+          ],
+        },
+      ],
+    };
+
+    const result: ContextFilterResult = filterProjectContext(context, {
+      excludePersonalNames: true,
+      excludePhoneNumbers: true,
+    });
+
+    const record = (result.context.catalogArchives[0] as any).records[0];
+    expect(record.metadata.proprietario.nome).not.toContain("Mario Rossi");
+    expect(record.metadata.proprietario.contatti.telefono).not.toContain("3331234567");
+    expect(record.metadata.proprietario.contatti.email).not.toContain("mario.rossi@example.com");
+    expect(result.excludedFields).toContain("catalogArchives.arch-1.records");
+  });
+
+  it("redige PII in array di oggetti", () => {
+    const context: ProjectContext = {
+      ...baseContext,
+      catalogArchives: [
+        {
+          archiveId: "arch-1",
+          archiveName: "Catalogo Test",
+          version: "1.0.0",
+          recordCount: 2,
+          updatedAt: "2026-01-01T00:00:00Z",
+          schemaVersion: "1.0",
+          records: [
+            { id: "r1", name: "Mario Rossi", ruolo: "titolare" },
+            { id: "r2", name: "Luca Bianchi", ruolo: "socio" },
+          ],
+        },
+      ],
+    };
+
+    const result: ContextFilterResult = filterProjectContext(context, {
+      excludePersonalNames: true,
+    });
+
+    const records = (result.context.catalogArchives[0] as any).records;
+    expect(records[0].name).not.toContain("Mario Rossi");
+    expect(records[1].name).not.toContain("Luca Bianchi");
+    expect(records[0].name).toContain("[NOME OSCURATO]");
+    expect(records[1].name).toContain("[NOME OSCURATO]");
+  });
+
+  it("allowlist esclude campi non consentiti", () => {
+    const result: ContextFilterResult = filterProjectContext(baseContext, {
+      allowedFields: ["projectName", "subject", "workType"],
+      excludePersonalNames: false,
+    });
+
+    expect(result.context.projectName).toBe("Progetto di prova");
+    expect(result.context.subject).toBe("Rifacimento copertura");
+    expect(result.context.workType).toBe("Edilizia");
+
+    expect(result.context.client).toBeNull();
+    expect(result.context.worksManager).toBeNull();
+    expect(result.context.siteAddress).toBeNull();
+    expect(result.context.siteCity).toBeNull();
+
+    expect(result.excludedFields.some((f) => f.includes("client"))).toBe(true);
+    expect(result.excludedFields.some((f) => f.includes("worksManager"))).toBe(true);
+  });
+
+  it("misura dimensione esatta in byte UTF-8 del payload serializzato", () => {
+    const context: ProjectContext = {
+      ...baseContext,
+      workDescription: "Lavori con caratteri speciali: àèìòù € 🏗️",
+    };
+
+    const result: ContextFilterResult = filterProjectContext(context, {
+      excludePersonalNames: false,
+      maxContextSize: 200,
+    });
+
+    // originalSize è misurata dopo deep clone e filtraggio
+    const serialized = JSON.stringify(result.context);
+    expect(result.originalSize).toBe(new TextEncoder().encode(serialized).byteLength);
+
+    if (result.originalSize > 200) {
+      expect(result.truncated || result.oversized).toBe(true);
+    }
+  });
+
+  it("non reintroduce dati sensibili dopo il filtraggio", () => {
+    const context: ProjectContext = {
+      ...baseContext,
+      workDescription: "Contattare Mario Rossi al 3331234567",
+    };
+
+    const result: ContextFilterResult = filterProjectContext(context, {
+      excludePersonalNames: true,
+      excludePhoneNumbers: true,
+    });
+
+    const serialized = JSON.stringify(result.context);
+    expect(serialized).not.toContain("Mario Rossi");
+    expect(serialized).not.toContain("3331234567");
+    expect(serialized).toContain("[NOME OSCURATO]");
+    expect(serialized).toContain("[TELEFONO OSCURATO]");
+  });
+
+  it("non muta i dati originali del progetto", () => {
+    const original = {
+      ...baseContext,
+      client: "Mario Rossi",
+      workDescription: "Contattare Mario Rossi al 3331234567",
+    };
+    const originalClient = original.client;
+    const originalWorkDesc = original.workDescription;
+
+    filterProjectContext(original, {
+      excludePersonalNames: true,
+      excludePhoneNumbers: true,
+    });
+
+    expect(original.client).toBe(originalClient);
+    expect(original.workDescription).toBe(originalWorkDesc);
+    expect(original.client).toBe("Mario Rossi");
+    expect(original.workDescription).toContain("3331234567");
+  });
+});
+

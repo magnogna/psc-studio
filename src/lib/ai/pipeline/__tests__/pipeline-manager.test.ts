@@ -204,3 +204,85 @@ describe("PipelineManager - integrità checkpoint con PhaseSelectionManager", ()
     expect(stateAfter.status).toBe("checkpoint-required");
   });
 });
+
+describe("PipelineManager - prevenzione bypass checkpoint", () => {
+  it("passCheckpoint rifiuta validator mancante", () => {
+    const pipeline = new PipelineManager();
+    pipeline.start();
+    pipeline.startStep("brief");
+    pipeline.completeStep("brief");
+    pipeline.startStep("phase-selection");
+    pipeline.completeStep("phase-selection");
+
+    // Senza validator, passCheckpoint deve fallire
+    expect(() => pipeline.passCheckpoint("phase-selection")).toThrow(
+      "non è stato approvato tramite PhaseSelectionManager"
+    );
+  });
+
+  it("passCheckpoint rifiuta validator che restituisce false", () => {
+    const pipeline = new PipelineManager({}, () => false);
+    pipeline.start();
+    pipeline.startStep("brief");
+    pipeline.completeStep("brief");
+    pipeline.startStep("phase-selection");
+    pipeline.completeStep("phase-selection");
+
+    expect(() => pipeline.passCheckpoint("phase-selection")).toThrow();
+  });
+
+  it("non permette transizione diretta da brief a risk-generation saltando phase-selection", () => {
+    const pipeline = new PipelineManager();
+    pipeline.start();
+    pipeline.startStep("brief");
+    pipeline.completeStep("brief");
+
+    // phase-selection non è stato completato, quindi risk-generation non è accessibile
+    expect(pipeline.canStartStep("risk-generation")).toBe(false);
+    expect(() => pipeline.startStep("risk-generation")).toThrow();
+  });
+
+  it("non permette completamento step già completato", () => {
+    const pipeline = new PipelineManager();
+    pipeline.start();
+    pipeline.startStep("brief");
+    pipeline.completeStep("brief");
+
+    expect(() => pipeline.completeStep("brief")).toThrow();
+  });
+
+  it("stato atomico: operazione fallita non lascia stato parziale", () => {
+    const pipeline = new PipelineManager();
+    pipeline.start();
+    pipeline.startStep("brief");
+    pipeline.completeStep("brief");
+    pipeline.startStep("phase-selection");
+
+    const stateBefore = pipeline.getState();
+
+    // Dopo startStep, lo status è "running", non "checkpoint-required"
+    // passCheckpoint fallisce perché status non è "checkpoint-required"
+    expect(() => pipeline.passCheckpoint("phase-selection")).toThrow();
+
+    const stateAfter = pipeline.getState();
+    expect(stateAfter).toEqual(stateBefore);
+    expect(stateAfter.status).toBe("running");
+    expect(stateAfter.currentStep).toBe("phase-selection");
+  });
+
+  it("validator viene invocato con lo stepId corretto", () => {
+    const validatorCalls: string[] = [];
+    const pipeline = new PipelineManager({}, (stepId) => {
+      validatorCalls.push(stepId);
+      return true;
+    });
+    pipeline.start();
+    pipeline.startStep("brief");
+    pipeline.completeStep("brief");
+    pipeline.startStep("phase-selection");
+    pipeline.completeStep("phase-selection");
+    pipeline.passCheckpoint("phase-selection");
+
+    expect(validatorCalls).toContain("phase-selection");
+  });
+});

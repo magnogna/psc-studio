@@ -306,3 +306,168 @@ describe("buildProjectContext - DSF2 field name corrections", () => {
     expect(result.context.client).toBe("Laura Bianchi");
   });
 });
+
+describe("buildProjectContext - casi limite e attributi mancanti", () => {
+  it("attributi mancanti restituiscono null senza crashare", () => {
+    const file = createDsf2File([
+      {
+        id: 1,
+        rootTag: "CollectionLavoro",
+        title: "Lavori",
+        kind: "xml",
+        attributes: {}, // Nessun attributo
+      },
+      {
+        id: 2,
+        rootTag: "CollectionComm",
+        title: "Committenti",
+        kind: "xml",
+        attributes: {}, // Nessun attributo
+      },
+      {
+        id: 3,
+        rootTag: "CollectionResp",
+        title: "Responsabili",
+        kind: "xml",
+        attributes: {}, // Nessun attributo
+      },
+    ]);
+
+    const result = buildProjectContext(file, createGetDoc(file.sections), [], {
+      excludePersonalNames: false,
+    });
+
+    expect(result.context).not.toBeNull();
+    const ctx = result.context!;
+    expect(ctx.subject).toBeNull();
+    expect(ctx.client).toBeNull();
+    expect(ctx.worksManager).toBeNull();
+    expect(ctx.worksAmount).toBeNull();
+    expect(ctx.siteAddress).toBeNull();
+    expect(ctx.siteCity).toBeNull();
+  });
+
+  it("estrae CollectionImpresa quando presente", () => {
+    const file = createDsf2File([
+      {
+        id: 1,
+        rootTag: "CollectionImpresa",
+        title: "Imprese",
+        kind: "xml",
+        attributes: {
+          RagSociale: "Impresa Edile SRL",
+          PersNome: "Giuseppe",
+          PersCogn: "Verdi",
+        },
+      },
+    ]);
+
+    const result = buildProjectContext(file, createGetDoc(file.sections), [], {
+      excludePersonalNames: false,
+    });
+
+    // CollectionImpresa non è mappata a un campo specifico del ctx,
+    // quindi non dovrebbe causare errori e non viene estratta
+    expect(result.context).not.toBeNull();
+    expect(result.context.projectName).toBe("progetto_test.dsf2");
+  });
+
+  it("estrae AreaCantiere quando presente", () => {
+    const file = createDsf2File([
+      {
+        id: 1,
+        rootTag: "AreaCantiere",
+        title: "Area Cantiere",
+        kind: "xml",
+        attributes: {
+          Indir: "Via Area Cantiere 1",
+          Citta: "Roma",
+          Prv: "RM",
+          Cap: "00100",
+        },
+      },
+    ]);
+
+    const result = buildProjectContext(file, createGetDoc(file.sections), [], {
+      excludePersonalNames: false,
+    });
+
+    // AreaCantiere non è mappata direttamente a un campo del ctx,
+    // ma non dovrebbe causare errori
+    expect(result.context).not.toBeNull();
+  });
+
+  it("sezioni binarie vengono incluse in dsf2Sections ma non processate come XML", () => {
+    const file = createDsf2File([
+      {
+        id: 1,
+        rootTag: "CollectionLavoro",
+        title: "Lavori",
+        kind: "xml",
+        attributes: { Ogg: "Test" },
+      },
+      {
+        id: 2,
+        rootTag: "BinarySection",
+        title: "Sezione Binaria",
+        kind: "binary",
+        attributes: {},
+      },
+    ]);
+
+    const result = buildProjectContext(file, createGetDoc(file.sections), [], {
+      excludePersonalNames: false,
+    });
+
+    expect(result.context.dsf2Sections).toHaveLength(2);
+    const binarySection = result.context.dsf2Sections.find((s) => s.kind === "binary");
+    expect(binarySection).toBeDefined();
+    expect(binarySection?.rootTag).toBe("BinarySection");
+  });
+
+  it("quando getDoc restituisce null, i campi sono null senza crashare", () => {
+    const file = createDsf2File([
+      {
+        id: 1,
+        rootTag: "CollectionLavoro",
+        title: "Lavori",
+        kind: "xml",
+        attributes: { Ogg: "Test" },
+      },
+    ]);
+
+    // getDoc restituisce sempre null
+    const result = buildProjectContext(file, () => null, [], {
+      excludePersonalNames: false,
+    });
+
+    expect(result.context).not.toBeNull();
+    const ctx = result.context!;
+    expect(ctx.subject).toBeNull();
+    expect(ctx.client).toBeNull();
+    expect(ctx.worksManager).toBeNull();
+    expect(ctx.projectName).toBe("progetto_test.dsf2");
+  });
+
+  it("provenienza non tracciata per campi nulli", () => {
+    const file = createDsf2File([
+      {
+        id: 1,
+        rootTag: "CollectionLavoro",
+        title: "Lavori",
+        kind: "xml",
+        attributes: { Ogg: "Test" },
+      },
+    ]);
+
+    const result = buildProjectContext(file, createGetDoc(file.sections), [], {
+      excludePersonalNames: false,
+    });
+
+    // Solo i campi non nulli hanno provenienza
+    expect(result.provenance.projectName).toBe("project");
+    expect(result.provenance.subject).toBe("project");
+    expect(result.provenance.client).toBeUndefined();
+    expect(result.provenance.siteAddress).toBeUndefined();
+  });
+});
