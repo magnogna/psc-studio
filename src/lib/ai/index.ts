@@ -128,6 +128,16 @@ export type {
 export { SourceRegistry } from "./sources/source-registry";
 export type { SourceReference } from "./sources/source-registry";
 
+// Trasferimento PSC
+export { PscTransferService } from "./transfer/psc-transfer";
+export type {
+  TransferResult,
+  TransferStatus,
+  TransferConflict,
+  PscTransferConfig,
+  TransferableProposalType,
+} from "./transfer/transfer-types";
+
 // Prompt
 export {
   BRIEF_SYSTEM_PROMPT,

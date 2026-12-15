@@ -21,6 +21,23 @@ import {
   PhaseSelectionManager,
 } from "@/lib/ai/checkpoint/phase-selection-manager";
 import {
+  ProposalManager,
+} from "@/lib/ai/proposals/proposal-manager";
+import {
+  PscTransferService,
+} from "@/lib/ai/transfer/psc-transfer";
+import {
+  PhaseGenerator,
+} from "@/lib/ai/generators/phase-generator";
+import {
+  RiskGenerator,
+} from "@/lib/ai/generators/risk-generator";
+import {
+  MeasureGenerator,
+} from "@/lib/ai/generators/measure-generator";
+import type { Proposal } from "@/lib/ai/proposals/proposal-types";
+import type { TransferResult, TransferStatus } from "@/lib/ai/transfer/transfer-types";
+import {
   CompletionService,
 } from "@/lib/ai/services/completion-service";
 import {
@@ -120,15 +137,32 @@ function AIAssistantPage() {
     return cp && cp.status === "approved" && stepId === "phase-selection";
   }), []);
 
+  // Gestore proposte AI: ciclo di vita pending → approved/rejected/modified/superseded
+  const proposalManager = React.useMemo(() => new ProposalManager(), []);
+  // Servizio trasferimento proposte approvate nel PSC
+  const pscTransferService = React.useMemo(() => new PscTransferService(), []);
+  // Generatori di contenuti AI (eseguiti dopo approvazione checkpoint)
+  const phaseGenerator = React.useMemo(() => new PhaseGenerator(completionService, modelsService), [completionService, modelsService]);
+  const riskGenerator = React.useMemo(() => new RiskGenerator(completionService, modelsService), [completionService, modelsService]);
+  const measureGenerator = React.useMemo(() => new MeasureGenerator(completionService, modelsService), [completionService, modelsService]);
+
   const [extractedData, setExtractedData] = React.useState<any>(null);
   const [pipelineState, setPipelineState] = React.useState<any>(pipelineManager.getState());
   const [checkpoint, setCheckpoint] = React.useState<any>(phaseSelectionManager.getCheckpoint());
   const [archives, setArchives] = React.useState<ArchiveData[]>([]);
+  // Proposte AI generate e gestite da ProposalManager
+  const [proposals, setProposals] = React.useState<Proposal[]>([]);
+  // Risultati di trasferimento nel PSC
+  const [transferResults, setTransferResults] = React.useState<TransferResult[]>([]);
+  // Stato di generazione in corso
+  const [generating, setGenerating] = React.useState<{ step: string; active: boolean } | null>(null);
 
   React.useEffect(() => {
     const unsub = pipelineManager.subscribe(setPipelineState);
     const unsub2 = phaseSelectionManager.subscribe(setCheckpoint);
-    return () => { unsub(); unsub2(); };
+    const unsub3 = proposalManager.subscribe(setProposals);
+    const unsub4 = pscTransferService.subscribe((results) => setTransferResults(Array.from(results.values())));
+    return () => { unsub(); unsub2(); unsub3(); unsub4(); };
   }, []);
 
   // Carica gli archivi condivisi pubblici (indipendente dallo sblocco del Vault)
@@ -333,6 +367,201 @@ function AIAssistantPage() {
     setActiveTab("phases");
   };
 
+  // --- Generazione proposte AI dopo approvazione checkpoint ---
+
+  const handleGeneratePhases = async () => {
+    const modelId = modelsService.getSelectedModelId();
+    if (!modelId) {
+      setError("Nessun modello AI selezionato. Seleziona un modello prima di generare le fasi.");
+      return;
+    }
+    setGenerating({ step: "phase-generation", active: true });
+    setError(null);
+    try {
+      const result = await phaseGenerator.generate({
+        stepId: "phase-generation",
+        context: {
+          brief: extractedData,
+          archives: archives.map((a) => ({
+            archiveName: a.name,
+            recordCount: a.recordCount ?? 0,
+          })),
+        },
+        modelId,
+        checkpointApproved: phaseSelectionManager.canProceed(),
+      });
+      // Crea proposte nella ProposalManager per ogni fase generata
+      for (const phase of result.content as any[]) {
+        proposalManager.createProposal("phase", phase, {
+          source: phase.source === "catalog" ? "catalog" : "ai",
+          catalogId: phase.catalogId,
+          justification: phase.justification,
+          sources: phase.sources,
+        });
+      }
+      toast.success(`Fasi generate: ${(result.content as any[]).length}`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Errore nella generazione delle fasi");
+      toast.error("Generazione fasi fallita", { description: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setGenerating(null);
+    }
+  };
+
+  const handleGenerateRisks = async () => {
+    const modelId = modelsService.getSelectedModelId();
+    if (!modelId) {
+      setError("Nessun modello AI selezionato.");
+      return;
+    }
+    const cp = phaseSelectionManager.getCheckpoint();
+    if (!cp || cp.status !== "approved") {
+      setError("Il checkpoint di selezione fasi deve essere approvato prima di generare i rischi.");
+      return;
+    }
+    setGenerating({ step: "risk-generation", active: true });
+    setError(null);
+    try {
+      const phases = (checkpoint?.phases || []).filter((p: any) => p.selected);
+      const result = await riskGenerator.generate({
+        stepId: "risk-generation",
+        context: {
+          brief: extractedData,
+          phases,
+        },
+        modelId,
+        checkpointApproved: true,
+      });
+      for (const risk of result.content as any[]) {
+        proposalManager.createProposal("risk", risk, {
+          source: risk.catalogMatch ? "catalog" : "ai",
+          catalogId: risk.catalogId,
+          justification: risk.justification,
+          sources: risk.sources,
+        });
+      }
+      pipelineManager.startStep("risk-generation");
+      pipelineManager.completeStep("risk-generation", result.content);
+      setActiveTab("risks");
+      toast.success(`Rischi generati: ${(result.content as any[]).length}`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Errore nella generazione dei rischi");
+      toast.error("Generazione rischi fallita", { description: e instanceof Error ? e.message : String(e) });
+      pipelineManager.failStep("risk-generation", e instanceof Error ? e.message : String(e));
+    } finally {
+      setGenerating(null);
+    }
+  };
+
+  const handleGenerateMeasures = async () => {
+    const modelId = modelsService.getSelectedModelId();
+    if (!modelId) {
+      setError("Nessun modello AI selezionato.");
+      return;
+    }
+    const riskProposals = proposalManager.getProposals({ type: "risk", status: "approved" });
+    if (riskProposals.length === 0) {
+      setError("Nessun rischio approvato disponibile per generare misure preventive.");
+      return;
+    }
+    setGenerating({ step: "measure-generation", active: true });
+    setError(null);
+    try {
+      const result = await measureGenerator.generate({
+        stepId: "measure-generation",
+        context: {
+          risks: riskProposals.map((p) => p.data),
+        },
+        modelId,
+        checkpointApproved: true,
+      });
+      for (const measure of result.content as any[]) {
+        proposalManager.createProposal("measure", measure, {
+          source: measure.catalogMatch ? "catalog" : "ai",
+          catalogId: measure.catalogId,
+          justification: measure.justification,
+          sources: measure.sources,
+        });
+      }
+      pipelineManager.startStep("measure-generation");
+      pipelineManager.completeStep("measure-generation", result.content);
+      toast.success(`Misure generate: ${(result.content as any[]).length}`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Errore nella generazione delle misure");
+      toast.error("Generazione misure fallita", { description: e instanceof Error ? e.message : String(e) });
+      pipelineManager.failStep("measure-generation", e instanceof Error ? e.message : String(e));
+    } finally {
+      setGenerating(null);
+    }
+  };
+
+  // --- Gestione proposte (approva, rifiuta, modifica, trasferisci) ---
+
+  const handleApproveProposal = (id: string) => {
+    try {
+      proposalManager.approveProposal(id);
+      toast.success("Proposta approvata.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Errore nell'approvazione della proposta");
+      toast.error("Approvazione fallita", { description: e instanceof Error ? e.message : String(e) });
+    }
+  };
+
+  const handleRejectProposal = (id: string, notes?: string) => {
+    try {
+      proposalManager.rejectProposal(id, undefined, notes);
+      toast.success("Proposta rifiutata.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Errore nel rifiuto della proposta");
+      toast.error("Rifiuto fallito", { description: e instanceof Error ? e.message : String(e) });
+    }
+  };
+
+  const handleModifyProposal = (id: string, modifiedData: unknown) => {
+    try {
+      proposalManager.modifyProposal(id, modifiedData);
+      toast.success("Proposta modificata. Nuova approvazione richiesta.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Errore nella modifica della proposta");
+      toast.error("Modifica fallita", { description: e instanceof Error ? e.message : String(e) });
+    }
+  };
+
+  const handleApproveModifiedProposal = (id: string) => {
+    try {
+      proposalManager.approveModifiedProposal(id);
+      toast.success("Proposta modificata approvata.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Errore nell'approvazione della modifica");
+      toast.error("Approvazione modifica fallita", { description: e instanceof Error ? e.message : String(e) });
+    }
+  };
+
+  const handleTransferProposal = (id: string) => {
+    const proposal = proposalManager.getProposal(id);
+    if (!proposal) {
+      setError("Proposta non trovata.");
+      return;
+    }
+    if (proposal.status !== "approved") {
+      setError("Solo le proposte approvate possono essere trasferite nel PSC.");
+      return;
+    }
+    const result = pscTransferService.transferProposal(proposal);
+    if (result.status === "transferred") {
+      toast.success(`Proposta trasferita nel PSC (${result.targetSection}).`);
+    } else if (result.status === "conflict") {
+      setError(`Trasferimento bloccato: ${result.error}`);
+      toast.warning("Conflitto rilevato", { description: result.error });
+    } else if (result.status === "failed") {
+      setError(result.error ?? "Errore nel trasferimento della proposta");
+      toast.error("Trasferimento fallito", { description: result.error ?? "Errore sconosciuto" });
+    } else {
+      setError(result.error ?? "Trasferimento non autorizzato.");
+      toast.error("Trasferimento non riuscito", { description: result.error ?? "Errore sconosciuto" });
+    }
+  };
+
   return (
     <main className="min-h-screen bg-background">
       <header className="border-b border-border bg-background">
@@ -495,39 +724,189 @@ function AIAssistantPage() {
           </TabsContent>
 
           <TabsContent value="phases" className="mt-6">
-            <PhaseSelectionCheckpoint
-              phases={checkpoint?.phases || []}
-              onTogglePhase={(id) => phaseSelectionManager.togglePhase(id)}
-              onToggleWorkOperation={(pid, wid) => phaseSelectionManager.toggleWorkOperation(pid, wid)}
-              onEditPhaseDescription={(id, desc) => phaseSelectionManager.editPhaseDescription(id, desc)}
-              onEditWorkOperationDescription={(pid, wid, desc) => phaseSelectionManager.editWorkOperationDescription(pid, wid, desc)}
-              onAddPhase={(phase) => phaseSelectionManager.addPhase(phase)}
-              onAddWorkOperation={(pid, wo) => phaseSelectionManager.addWorkOperation(pid, wo)}
-              onRemovePhase={(id) => phaseSelectionManager.removePhase(id)}
-              onRemoveWorkOperation={(pid, wid) => phaseSelectionManager.removeWorkOperation(pid, wid)}
-              onApprove={handleConfirmPhases}
-              onReject={handleRejectPhases}
-              onReopen={() => phaseSelectionManager.reopen()}
-              status={checkpoint?.status || "open"}
-              canApprove={phaseSelectionManager.canApprove()}
-              canProceed={phaseSelectionManager.canProceed()}
-              analyzing={analyzing}
-            />
+            <div className="space-y-4">
+              <PhaseSelectionCheckpoint
+                phases={checkpoint?.phases || []}
+                onTogglePhase={(id) => phaseSelectionManager.togglePhase(id)}
+                onToggleWorkOperation={(pid, wid) => phaseSelectionManager.toggleWorkOperation(pid, wid)}
+                onEditPhaseDescription={(id, desc) => phaseSelectionManager.editPhaseDescription(id, desc)}
+                onEditWorkOperationDescription={(pid, wid, desc) => phaseSelectionManager.editWorkOperationDescription(pid, wid, desc)}
+                onAddPhase={(phase) => phaseSelectionManager.addPhase(phase)}
+                onAddWorkOperation={(pid, wo) => phaseSelectionManager.addWorkOperation(pid, wo)}
+                onRemovePhase={(id) => phaseSelectionManager.removePhase(id)}
+                onRemoveWorkOperation={(pid, wid) => phaseSelectionManager.removeWorkOperation(pid, wid)}
+                onApprove={handleConfirmPhases}
+                onReject={handleRejectPhases}
+                onReopen={() => phaseSelectionManager.reopen()}
+                status={checkpoint?.status || "open"}
+                canApprove={phaseSelectionManager.canApprove()}
+                canProceed={phaseSelectionManager.canProceed()}
+                analyzing={analyzing || generating?.step === "phase-generation"}
+              />
+              {checkpoint && checkpoint.status === "open" && (
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Generazione fasi con AI</CardTitle>
+                  </CardHeader>
+                  <CardContent className="p-4">
+                    <p className="text-sm text-muted-foreground mb-3">
+                      Genera proposte di fase lavorativa utilizzando l'AI e gli archivi condivisi.
+                      Le proposte create devono essere esaminate e approvate prima del trasferimento nel PSC.
+                    </p>
+                    <Button
+                      onClick={handleGeneratePhases}
+                      disabled={generating?.step === "phase-generation" || !extractedData}
+                    >
+                      {generating?.step === "phase-generation" ? "Generazione in corso..." : "Genera fasi con AI"}
+                    </Button>
+                  </CardContent>
+                </Card>
+              )}
+              {/* Proposte di fase in attesa di revisione */}
+              <ProposalReview
+                proposals={proposals.filter((p) => p.type === "phase")}
+                onApprove={handleApproveProposal}
+                onReject={(id) => handleRejectProposal(id)}
+                onModify={(id, data) => handleModifyProposal(id, data)}
+                onApproveModified={handleApproveModifiedProposal}
+                onRequestRevision={() => {}}
+                analyzing={analyzing || generating?.step === "phase-generation"}
+              />
+            </div>
           </TabsContent>
 
           <TabsContent value="risks" className="mt-6">
-            <Card>
-              <CardHeader>
-                <CardTitle>Generazione rischi</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <p className="text-sm text-muted-foreground">
-                  Funzionalità in sviluppo. Usa il menu per procedere alla generazione dei rischi.
-                </p>
-              </CardContent>
-            </Card>
+            <div className="space-y-4">
+              {checkpoint && checkpoint.status === "approved" ? (
+                <>
+                  <Card>
+                    <CardHeader>
+                      <CardTitle>Generazione rischi</CardTitle>
+                    </CardHeader>
+                    <CardContent className="p-4">
+                      <p className="text-sm text-muted-foreground mb-3">
+                        Genera proposte di rischio basate sulle fasi e lavorazioni approvate.
+                        Richiede il checkpoint di selezione fasi superato.
+                      </p>
+                      <Button
+                        onClick={handleGenerateRisks}
+                        disabled={generating?.step === "risk-generation"}
+                      >
+                        {generating?.step === "risk-generation" ? "Generazione in corso..." : "Genera rischi con AI"}
+                      </Button>
+                    </CardContent>
+                  </Card>
+                  <Button
+                    onClick={handleGenerateMeasures}
+                    disabled={generating?.step === "measure-generation"}
+                    className="mt-2"
+                  >
+                    {generating?.step === "measure-generation" ? "Generazione in corso..." : "Genera misure preventive con AI"}
+                  </Button>
+                  {/* Proposte di rischio e misure in attesa di revisione */}
+                  <ProposalReview
+                    proposals={proposals.filter((p) => p.type === "risk" || p.type === "measure")}
+                    onApprove={handleApproveProposal}
+                    onReject={(id) => handleRejectProposal(id)}
+                    onModify={(id, data) => handleModifyProposal(id, data)}
+                    onApproveModified={handleApproveModifiedProposal}
+                    onRequestRevision={() => {}}
+                    analyzing={analyzing || generating?.step?.includes("generation")}
+                  />
+                </>
+              ) : (
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Generazione rischi</CardTitle>
+                  </CardHeader>
+                  <CardContent className="p-4">
+                    <p className="text-sm text-muted-foreground">
+                      Il checkpoint di selezione fasi e lavorazioni deve essere approvato prima di generare i rischi.
+                    </p>
+                  </CardContent>
+                </Card>
+              )}
+            </div>
           </TabsContent>
         </Tabs>
+      </div>
+
+      {/* Trasferimento proposte approvate nel PSC */}
+      <div className="mx-auto max-w-5xl px-5 py-8">
+        <h2 className="text-lg font-semibold mb-4">Trasferimento proposte nel PSC</h2>
+        <p className="text-sm text-muted-foreground mb-4">
+          Solo le proposte esplicitamente approvate possono essere trasferite nella struttura dati del PSC.
+          I dati esistenti del progetto sono preservati; i duplicati sono rilevati e bloccati.
+        </p>
+        {transferResults.length === 0 && proposals.some((p) => p.status === "approved") ? (
+          <div className="space-y-3">
+            {proposals
+              .filter((p) => p.status === "approved")
+              .map((p) => {
+                const alreadyTransferred = transferResults.some(
+                  (t) => t.proposalId === p.id && t.status === "transferred"
+                );
+                return (
+                  <Card key={p.id} className="border-[1px] p-4">
+                    <CardHeader className="flex items-center justify-between p-3">
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-medium">{p.type}</span>
+                        <Badge variant="secondary" size="xs">Approvato</Badge>
+                      </div>
+                    </CardHeader>
+                    <CardContent className="p-3">
+                      <div className="text-sm mb-2">
+                        {typeof p.data === "string" ? (
+                          <p className="whitespace-pre-wrap">{p.data}</p>
+                        ) : (
+                          <pre className="text-xs overflow-x-auto whitespace-pre-wrap bg-muted/50 p-2 rounded">
+                            {JSON.stringify(p.data, null, 2)}
+                          </pre>
+                        )}
+                      </div>
+                      <Button
+                        onClick={() => handleTransferProposal(p.id)}
+                        disabled={alreadyTransferred}
+                      >
+                        {alreadyTransferred ? "Già trasferito" : "Trasferisci nel PSC"}
+                      </Button>
+                    </CardContent>
+                  </Card>
+                );
+              })}
+          </div>
+        ) : transferResults.length > 0 ? (
+          <div className="space-y-2">
+            {transferResults
+              .filter((t) => t.status === "transferred")
+              .map((t) => (
+                <div key={t.transferId} className="flex items-center gap-2 text-sm p-2 bg-green-50 rounded border border-green-100">
+                  <span>✓</span>
+                  <span>{t.proposalType} trasferito in {t.targetSection}</span>
+                </div>
+              ))}
+            {transferResults
+              .filter((t) => t.status === "conflict")
+              .map((t) => (
+                <div key={t.transferId} className="flex items-center gap-2 text-sm p-2 bg-orange-50 rounded border border-orange-100">
+                  <span>⚠</span>
+                  <span>{t.proposalType}: {t.error}</span>
+                </div>
+              ))}
+            {transferResults
+              .filter((t) => t.status === "failed")
+              .map((t) => (
+                <div key={t.transferId} className="flex items-center gap-2 text-sm p-2 bg-red-50 rounded border border-red-100">
+                  <span>✗</span>
+                  <span>{t.proposalType}: {t.error}</span>
+                </div>
+              ))}
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            Nessuna proposta approvata disponibile per il trasferimento.
+          </p>
+        )}
       </div>
 
       {/* Privacy Consent Dialog */}
