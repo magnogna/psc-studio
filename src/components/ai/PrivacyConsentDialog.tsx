@@ -20,7 +20,11 @@ import {
 interface PrivacyConsentProps {
   isOpen: boolean;
   onClose: () => void;
-  onConfirm: (contextToSend: string) => Promise<void>;
+  /**
+   * Snapshot di invio autorizzato dall'utente.
+   * Contiene payload, operazione e ID modello esattamente come mostrati nel dialogo.
+   */
+  onConfirm: (snapshot: ConsentSnapshot) => Promise<void>;
   operation: string;
   /** ID effettivo del modello OpenRouter selezionato (null se nessuno selezionato). */
   modelId: string | null;
@@ -30,6 +34,16 @@ interface PrivacyConsentProps {
   excludedData: string[];
   onContextChange: (context: string) => void;
   analyzing: boolean;
+}
+
+/**
+ * Snapshot immutabile dei valori autorizzati dall'utente al momento del consenso.
+ * Deve corrispondere esattamente ai valori inviati nella richiesta OpenRouter.
+ */
+export interface ConsentSnapshot {
+  payload: string;
+  operation: string;
+  modelId: string;
 }
 
 export function PrivacyConsentDialog({
@@ -57,7 +71,7 @@ export function PrivacyConsentDialog({
       setHasConsented(false);
       setConsentedPayload(null);
       setConsentedOperation(null);
-      setConsentedModel(null);
+      setConsentedModelId(null);
     }
   }, [isOpen]);
 
@@ -113,19 +127,28 @@ export function PrivacyConsentDialog({
   };
 
   const handleConfirm = async () => {
-    if (!hasConsented || !consentedPayload || isSubmittingRef.current || analyzing) {
+    if (!hasConsented || !consentedPayload || !consentedOperation || !consentedModelId || isSubmittingRef.current || analyzing) {
       return;
     }
+    // Verifica che il modello sia effettivamente selezionato prima di trasmettere.
+    if (!modelId) {
+      return;
+    }
+    const snapshot: ConsentSnapshot = {
+      payload: consentedPayload,
+      operation: consentedOperation,
+      modelId,
+    };
     isSubmittingRef.current = true;
     try {
-      await onConfirm(consentedPayload);
+      await onConfirm(snapshot);
     } finally {
       isSubmittingRef.current = false;
       // Il consenso viene consumato una sola volta: per ritentare serve nuovo consenso esplicito.
       setHasConsented(false);
       setConsentedPayload(null);
       setConsentedOperation(null);
-      setConsentedModel(null);
+      setConsentedModelId(null);
     }
   };
 
@@ -135,7 +158,7 @@ export function PrivacyConsentDialog({
       setHasConsented(false);
       setConsentedPayload(null);
       setConsentedOperation(null);
-      setConsentedModel(null);
+      setConsentedModelId(null);
     }
   };
 

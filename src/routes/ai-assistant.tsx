@@ -75,6 +75,16 @@ export const Route = createFileRoute("/ai-assistant")({
   component: AIAssistantPage,
 });
 
+/**
+ * Snapshot immutabile dei valori autorizzati dall'utente al momento del consenso.
+ * Deve corrispondere esattamente ai valori inviati nella richiesta OpenRouter.
+ */
+interface ConsentSnapshot {
+  payload: string;
+  operation: string;
+  modelId: string;
+}
+
 function AIAssistantPage() {
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = React.useState("brief");
@@ -250,8 +260,21 @@ function AIAssistantPage() {
     setPrivacyDialogOpen(true);
   };
 
-  const handlePrivacyConfirm = async (contextToSend: string) => {
+  const handlePrivacyConfirm = async (snapshot: ConsentSnapshot) => {
     if (isSubmittingRef.current) {
+      return;
+    }
+    // Verifica a livello di route: il modello autorizzato deve corrispondere
+    // al modello effettivamente selezionato al momento dell'invio.
+    const selectedModelId = modelsService.getSelectedModelId();
+    if (!selectedModelId || selectedModelId !== snapshot.modelId) {
+      setError("Il modello selezionato è cambiato dopo il consenso. Rivedi e riconferma prima di inviare.");
+      setPrivacyDialogOpen(false);
+      return;
+    }
+    if (snapshot.operation !== "Interpretazione dell'intervento") {
+      setError("L'operazione autorizzata non corrisponde all'operazione richiesta.");
+      setPrivacyDialogOpen(false);
       return;
     }
     isSubmittingRef.current = true;
@@ -260,7 +283,7 @@ function AIAssistantPage() {
     setAnalyzing(true);
 
     try {
-      const result = await briefParser.parseBrief(contextToSend);
+      const result = await briefParser.parseBrief(snapshot.payload);
       setExtractedData(result.brief);
       pipelineManager.start();
       pipelineManager.startStep("brief");
