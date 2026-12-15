@@ -22,6 +22,9 @@ interface PrivacyConsentProps {
   onClose: () => void;
   onConfirm: (contextToSend: string) => Promise<void>;
   operation: string;
+  /** ID effettivo del modello OpenRouter selezionato (null se nessuno selezionato). */
+  modelId: string | null;
+  /** Nome leggibile del modello per la visualizzazione. */
   modelName: string;
   contextToSend: string;
   excludedData: string[];
@@ -34,6 +37,7 @@ export function PrivacyConsentDialog({
   onClose,
   onConfirm,
   operation,
+  modelId,
   modelName,
   contextToSend,
   excludedData,
@@ -42,7 +46,7 @@ export function PrivacyConsentDialog({
   const [hasConsented, setHasConsented] = React.useState(false);
   const [consentedPayload, setConsentedPayload] = React.useState<string | null>(null);
   const [consentedOperation, setConsentedOperation] = React.useState<string | null>(null);
-  const [consentedModel, setConsentedModel] = React.useState<string | null>(null);
+  const [consentedModelId, setConsentedModelId] = React.useState<string | null>(null);
   // Synchronous guard (React ref, not state) to prevent double-clicks
   // even when React batches state updates in React 19.
   const isSubmittingRef = React.useRef(false);
@@ -86,25 +90,25 @@ export function PrivacyConsentDialog({
   React.useEffect(() => {
     if (
       hasConsented &&
-      consentedModel !== null &&
-      consentedModel !== modelName
+      consentedModelId !== null &&
+      consentedModelId !== modelId
     ) {
       setHasConsented(false);
       setConsentedPayload(null);
-      setConsentedModel(null);
+      setConsentedModelId(null);
     }
-  }, [modelName, hasConsented, consentedModel]);
+  }, [modelId, hasConsented, consentedModelId]);
 
   const handleConsentChange = (checked: boolean) => {
     setHasConsented(checked);
     if (checked) {
       setConsentedPayload(contextToSend);
       setConsentedOperation(operation);
-      setConsentedModel(modelName);
+      setConsentedModelId(modelId);
     } else {
       setConsentedPayload(null);
       setConsentedOperation(null);
-      setConsentedModel(null);
+      setConsentedModelId(null);
     }
   };
 
@@ -139,6 +143,10 @@ export function PrivacyConsentDialog({
     hasConsented &&
     consentedPayload !== null &&
     consentedPayload !== contextToSend;
+  const consentInvalidatedByModel =
+    hasConsented &&
+    consentedModelId !== null &&
+    consentedModelId !== modelId;
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose} modal>
@@ -158,7 +166,7 @@ export function PrivacyConsentDialog({
 
           <div className="bg-muted/50 p-3 rounded-md">
             <p className="text-xs font-semibold text-muted-foreground mb-1">Modello AI</p>
-            <p className="text-sm">{modelName}</p>
+            <p className="text-sm">{modelId || "Nessun modello selezionato"}</p>
           </div>
 
           <div className="bg-blue-50 border border-blue-100 rounded-md p-3">
@@ -177,7 +185,12 @@ export function PrivacyConsentDialog({
                 Il contenuto è stato modificato dopo il consenso. Rivedi e riconferma prima di inviare.
               </p>
             )}
-            {hasConsented && !consentInvalidated && (
+            {consentInvalidatedByModel && (
+              <p className="text-xs text-orange-700 mt-1">
+                Il modello è stato modificato dopo il consenso. Rivedi e riconferma prima di inviare.
+              </p>
+            )}
+            {hasConsented && !consentInvalidated && !consentInvalidatedByModel && (
               <p className="text-xs text-green-700 mt-1">
                 Consenso espresso per questo contenuto esatto. Qualsiasi modifica lo annullerà.
               </p>
@@ -204,7 +217,7 @@ export function PrivacyConsentDialog({
             <label htmlFor="consent-checkbox" className="text-sm text-foreground ml-2 cursor-pointer">
               Confermo di aver letto e autorizzo la trasmissione dei dati sopra mostrati a OpenRouter per questa operazione.
             </label>
-            {hasConsented && !consentInvalidated && (
+            {hasConsented && !consentInvalidated && !consentInvalidatedByModel && (
               <p className="text-xs text-green-700 mt-1">
                 Consenso registrato. I dati mostrati saranno trasmessi così come appaiono sopra.
               </p>

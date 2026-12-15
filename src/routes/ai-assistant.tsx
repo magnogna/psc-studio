@@ -83,6 +83,9 @@ function AIAssistantPage() {
   const [privacyDialogOpen, setPrivacyDialogOpen] = React.useState(false);
   const [contextToSend, setContextToSend] = React.useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
+  // Synchronous guard (React ref, not state) to prevent duplicate submissions
+  // even when React batches state updates in React 19.
+  const isSubmittingRef = React.useRef(false);
   const [contextFilterResult, setContextFilterResult] = React.useState<{
     filtered: ProjectContext | null;
     excludedFields: string[];
@@ -248,9 +251,10 @@ function AIAssistantPage() {
   };
 
   const handlePrivacyConfirm = async (contextToSend: string) => {
-    if (isSubmitting) {
+    if (isSubmittingRef.current) {
       return;
     }
+    isSubmittingRef.current = true;
     setIsSubmitting(true);
     setPrivacyDialogOpen(false);
     setAnalyzing(true);
@@ -266,6 +270,7 @@ function AIAssistantPage() {
       setError(e instanceof Error ? e.message : "Errore sconosciuto");
       toast.error("Analisi fallita", { description: e instanceof Error ? e.message : String(e) });
     } finally {
+      isSubmittingRef.current = false;
       setIsSubmitting(false);
       setAnalyzing(false);
     }
@@ -508,7 +513,10 @@ function AIAssistantPage() {
         onClose={() => setPrivacyDialogOpen(false)}
         onConfirm={handlePrivacyConfirm}
         operation="Interpretazione dell'intervento"
-        modelName={credentialProvider.getState().hasKey ? "Modello selezionato" : "Nessun modello"}
+        modelId={modelsService.getSelectedModelId()}
+        modelName={credentialProvider.getState().hasKey && modelsService.getSelectedModelId()
+          ? modelsService.getSelectedModelId()!
+          : "Nessun modello selezionato"}
         contextToSend={contextToSend || ""}
         excludedData={[
           "Nominativi di committenti e responsabili",
