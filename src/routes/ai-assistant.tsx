@@ -27,6 +27,9 @@ import {
   PscTransferService,
 } from "@/lib/ai/transfer/psc-transfer";
 import {
+  DSF2_TYPE_CODES,
+} from "@/lib/ai/transfer/transfer-types";
+import {
   PhaseGenerator,
 } from "@/lib/ai/generators/phase-generator";
 import {
@@ -36,7 +39,7 @@ import {
   MeasureGenerator,
 } from "@/lib/ai/generators/measure-generator";
 import type { Proposal } from "@/lib/ai/proposals/proposal-types";
-import type { TransferResult, TransferStatus } from "@/lib/ai/transfer/transfer-types";
+import type { TransferResult, TransferStatus, TransferableProposal } from "@/lib/ai/transfer/transfer-types";
 import {
   CompletionService,
 } from "@/lib/ai/services/completion-service";
@@ -391,13 +394,36 @@ function AIAssistantPage() {
         checkpointApproved: phaseSelectionManager.canProceed(),
       });
       // Crea proposte nella ProposalManager per ogni fase generata
+      // Cerca una cartella (IsCartella) in CollectionLavorazioni da usare come genitore
+      let phaseParentId: string | undefined;
+      let phaseParentTp: string | undefined;
+      const lavSection = sectionByTag("CollectionLavorazioni");
+      if (lavSection) {
+        const lavRoot = getDoc(lavSection.id);
+        if (lavRoot) {
+          const folder = Array.from(lavRoot.querySelectorAll('ItemLavorazione[IsCartella="true"]'))[0];
+          if (folder) {
+            phaseParentId = folder.getAttribute("IdND");
+            phaseParentTp = folder.getAttribute("Tp");
+          } else {
+            const root = Array.from(lavRoot.querySelectorAll('ItemLavorazione[IsRoot="true"]'))[0];
+            if (root) {
+              phaseParentId = root.getAttribute("IdND");
+              phaseParentTp = root.getAttribute("Tp");
+            }
+          }
+        }
+      }
       for (const phase of result.content as any[]) {
         proposalManager.createProposal("phase", phase, {
           source: phase.source === "catalog" ? "catalog" : "ai",
           catalogId: phase.catalogId,
           justification: phase.justification,
           sources: phase.sources,
-        });
+          // Dati di relazione DSF2 per il trasferimento strutturale
+          parentId: phaseParentId,
+          parentTp: phaseParentTp,
+        } as any);
       }
       toast.success(`Fasi generate: ${(result.content as any[]).length}`);
     } catch (e) {
@@ -433,12 +459,19 @@ function AIAssistantPage() {
         checkpointApproved: true,
       });
       for (const risk of result.content as any[]) {
+        // Collega il rischio a una fase selezionata come genitore DSF2
+        const selectedPhases = (checkpoint?.phases || []).filter((p: any) => p.selected);
+        const riskParentId = selectedPhases[0]?.id;
+        const riskParentTp = selectedPhases[0]?.id ? DSF2_TYPE_CODES.phase : undefined;
         proposalManager.createProposal("risk", risk, {
           source: risk.catalogMatch ? "catalog" : "ai",
           catalogId: risk.catalogId,
           justification: risk.justification,
           sources: risk.sources,
-        });
+          // Dati di relazione DSF2 per il trasferimento strutturale
+          parentId: riskParentId,
+          parentTp: riskParentTp,
+        } as any);
       }
       pipelineManager.startStep("risk-generation");
       pipelineManager.completeStep("risk-generation", result.content);
@@ -547,7 +580,19 @@ function AIAssistantPage() {
       setError("Solo le proposte approvate possono essere trasferite nel PSC.");
       return;
     }
-    const result = pscTransferService.transferProposal(proposal);
+    // Costruisce una TransferableProposal con i dati di relazione DSF2
+    // memorizzati in proposal.data durante la creazione della proposta
+    const data = proposal.data as Record<string, unknown>;
+    const transferable: TransferableProposal = {
+      id: proposal.id,
+      type: proposal.type as TransferableProposalType,
+      status: "approved",
+      data,
+      parentId: (data.parentId as string) | undefined,
+      parentTp: (data.parentTp as string) | undefined,
+      sources: proposal.sources,
+    };
+    const result = pscTransferService.transferProposal(transferable as unknown as Proposal);
     if (result.status === "transferred") {
       toast.success(`Proposta trasferita nel PSC (${result.targetSection}).`);
     } else if (result.status === "conflict") {

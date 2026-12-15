@@ -136,6 +136,14 @@ export type {
   TransferConflict,
   PscTransferConfig,
   TransferableProposalType,
+  TransferableProposal,
+  ParentChildRelation,
+} from "./transfer/transfer-types";
+export {
+  DSF2_TYPE_CODES,
+  PROPOSAL_SECTIONS,
+  SUPPORTED_RELATIONS,
+  VERIFIED_TRANSFERABLE_TYPES,
 } from "./transfer/transfer-types";
 
 // Prompt
