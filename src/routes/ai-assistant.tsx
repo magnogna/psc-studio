@@ -592,7 +592,7 @@ function AIAssistantPage() {
       parentTp: (data.parentTp as string) | undefined,
       sources: proposal.sources,
     };
-    const result = pscTransferService.transferProposal(transferable as unknown as Proposal);
+    const result = pscTransferService.transferProposal(transferable);
     if (result.status === "transferred") {
       toast.success(`Proposta trasferita nel PSC (${result.targetSection}).`);
     } else if (result.status === "conflict") {
