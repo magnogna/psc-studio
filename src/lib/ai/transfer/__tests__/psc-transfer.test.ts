@@ -28,9 +28,18 @@ import {
 import { parseDsf2 } from "@/lib/dsf2/container";
 import { sampleDsf2 } from "@/test/dsf2-fixture";
 
-vi.mock("idb-keyval", () => ({ get: vi.fn(), set: vi.fn(), del: vi.fn() }));
+vi.mock("idb-keyval", () => ({
+  get: vi.fn(),
+  set: vi.fn().mockResolvedValue(undefined),
+  del: vi.fn().mockResolvedValue(undefined),
+}));
 
 afterEach(async () => {
+  try {
+    await closeFile();
+  } catch {
+    // Ignore close errors - state may already be clean
+  }
   vi.restoreAllMocks();
 });
 
@@ -53,17 +62,19 @@ function makeApprovedProposal(
     type,
     status: "approved",
     source: "ai",
-    data: { ...data, parentId, parentTp },
+    data,
     createdAt: "2026-01-01T00:00:00Z",
+    parentId,
+    parentTp,
   } as unknown as Proposal;
 }
 
 // Helper: ensure a clean DSF2 document is loaded before each test
-function loadTestDoc(xmls: string[] = sampleDsf2()) {
+async function loadTestDoc(xmls: string[] = sampleDsf2()) {
   try {
-    closeFile();
+    await closeFile();
   } catch {
-    // Ignore
+    // Ignore close errors - state may already be clean
   }
   return loadFile(xmls, "test.dsf2");
 }
@@ -162,16 +173,14 @@ describe("PscTransferService - trasferimento fase con relazione genitore", () =>
     const sec = sectionByTag("CollectionLavorazioni");
     const root = sec ? getDoc(sec.id) : null;
     const folder = root
-      ? root.querySelector('ItemLavorazione[IsCartella="true"]')
+      ? Array.from(root.querySelectorAll("ItemLavorazione")).find(
+          (el) => el.getAttribute("IsCartella") === "true"
+        )
       : null;
     const folderId = folder ? folder.getAttribute("IdND") : undefined;
 
     const service = new PscTransferService();
-    const proposal = makeApprovedProposal("phase", {
-      name: "Fase con genitore",
-      parentId: folderId,
-      parentTp: "31",
-    });
+    const proposal = makeApprovedProposal("phase", { name: "Fase con genitore" }, folderId, "31");
 
     const result = service.transferProposal(proposal);
 
@@ -222,11 +231,7 @@ describe("PscTransferService - trasferimento fase con relazione genitore", () =>
     loadFile(sampleDsf2(), "test.dsf2");
 
     const service = new PscTransferService();
-    const proposal = makeApprovedProposal("phase", {
-      name: "Fase genitore inesistente",
-      parentId: "99999",
-      parentTp: "31",
-    });
+    const proposal = makeApprovedProposal("phase", { name: "Fase genitore inesistente" }, "999999999", "31");
 
     const result = service.transferProposal(proposal);
 
@@ -239,12 +244,6 @@ describe("PscTransferService - trasferimento fase con relazione genitore", () =>
     loadFile(sampleDsf2(), "test.dsf2");
 
     const service = new PscTransferService();
-    const proposal1 = makeApprovedProposal("phase", {
-      name: "Fase Duplicata",
-    });
-    const result1 = service.transferProposal(proposal1);
-    expect(result1.status).toBe("transferred");
-
     const sec = sectionByTag("CollectionLavorazioni");
     const root = sec ? getDoc(sec.id) : null;
     const rootItem = root
@@ -253,11 +252,11 @@ describe("PscTransferService - trasferimento fase con relazione genitore", () =>
     const rootId = rootItem ? rootItem.getAttribute("IdND") : undefined;
     const rootTp = rootItem ? rootItem.getAttribute("Tp") : undefined;
 
-    const proposal2 = makeApprovedProposal("phase", {
-      name: "Fase Duplicata",
-      parentId: rootId,
-      parentTp: rootTp,
-    });
+    const proposal1 = makeApprovedProposal("phase", { name: "Fase Duplicata" }, rootId, rootTp);
+    const result1 = service.transferProposal(proposal1);
+    expect(result1.status).toBe("transferred");
+
+    const proposal2 = makeApprovedProposal("phase", { name: "Fase Duplicata" }, rootId, rootTp);
     const result2 = service.transferProposal(proposal2);
 
     expect(result2.status).toBe("conflict");
@@ -272,8 +271,13 @@ describe("PscTransferService - trasferimento rischio con relazione genitore", ()
 
     const lavSection = sectionByTag("CollectionLavorazioni");
     const lavRoot = lavSection ? getDoc(lavSection.id) : null;
+    // Trova una fase (non root, non cartella)
     const phase = lavRoot
-      ? lavRoot.querySelector('ItemLavorazione[IsCartella!="true"][IsRoot!="true"]')
+      ? Array.from(lavRoot.querySelectorAll("ItemLavorazione")).find(
+          (el) =>
+            el.getAttribute("IsRoot") !== "true" &&
+            el.getAttribute("IsCartella") !== "true"
+        )
       : null;
     const phaseId = phase ? phase.getAttribute("IdND") : undefined;
 
@@ -283,9 +287,7 @@ describe("PscTransferService - trasferimento rischio con relazione genitore", ()
       description: "Descrizione rischio",
       probability: 2,
       severity: 3,
-      parentId: phaseId,
-      parentTp: "31",
-    });
+    }, phaseId, "31");
 
     const result = service.transferProposal(proposal);
 
@@ -309,10 +311,7 @@ describe("PscTransferService - trasferimento rischio con relazione genitore", ()
     loadFile(sampleDsf2(), "test.dsf2");
 
     const service = new PscTransferService();
-    const proposal = makeApprovedProposal("risk", {
-      name: "Rischio serializzabile",
-      parentTp: "31",
-    });
+    const proposal = makeApprovedProposal("risk", { name: "Rischio serializzabile" }, undefined, "31");
     const result = service.transferProposal(proposal);
     expect(result.status).toBe("transferred");
 
@@ -328,11 +327,7 @@ describe("PscTransferService - trasferimento rischio con relazione genitore", ()
     loadFile(sampleDsf2(), "test.dsf2");
 
     const service = new PscTransferService();
-    const proposal = makeApprovedProposal("risk", {
-      name: "Rischio tp errato",
-      parentId: "2",
-      parentTp: "32",
-    });
+    const proposal = makeApprovedProposal("risk", { name: "Rischio tp errato" }, "2", "32");
 
     const result = service.transferProposal(proposal);
 
@@ -386,7 +381,7 @@ describe("PscTransferService - idempotenza e ripetizione", () => {
     loadFile(sampleDsf2(), "test.dsf2");
 
     const service = new PscTransferService();
-    const proposal = makeApprovedProposal("phase", { name: "Fase idempotente" });
+    const proposal = makeApprovedProposal("phase", { name: "Fase idempotente" }, "1", "31");
 
     const result1 = service.transferProposal(proposal);
     expect(result1.status).toBe("transferred");
@@ -408,11 +403,7 @@ describe("PscTransferService - idempotenza e ripetizione", () => {
 
     const service = new PscTransferService();
 
-    const failedProposal = makeApprovedProposal("phase", {
-      name: "Fase fallita",
-      parentId: "999999999",
-      parentTp: "31",
-    });
+    const failedProposal = makeApprovedProposal("phase", { name: "Fase fallita" }, "999999999", "31");
     const failedResult = service.transferProposal(failedProposal);
     expect(failedResult.status).toBe("failed");
 
@@ -429,11 +420,7 @@ describe("PscTransferService - idempotenza e ripetizione", () => {
 
 describe("PscTransferService - gestione errori e rollback", () => {
   it("sezione di destinazione mancante restituisce errore", () => {
-    closeFile();
-    const syntheticRaw = sampleDsf2([
-      '<CollectionComm Titolo="Committenti" CountId="3"><ItemCommittenti IdND="1" Tp="2" IsRoot="true"/></CollectionComm>',
-      '<CollectionRischi CountId="3"><ItemRischio IdND="2" Tp="12" IdPrnt="2" TpPrnt="32" IsRoot="false" Titolo="Rischio sintetico" DannoPro="1" DannoEnt="2"/></CollectionRischi>',
-    ]);
+    await closeFile();
     loadFile(syntheticRaw, "nostruttura.dsf2");
 
     const service = new PscTransferService();
