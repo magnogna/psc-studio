@@ -26,7 +26,9 @@ import {
   exportFile,
 } from "@/lib/dsf2/store";
 import { parseDsf2 } from "@/lib/dsf2/container";
-import { sampleDsf2 } from "@/test/dsf2-fixture";
+import { ganttRows } from "@/lib/dsf2/gantt";
+import { riskRows } from "@/lib/dsf2/risks";
+import { sampleDsf2, sampleXml, syntheticDsf2 } from "@/test/dsf2-fixture";
 
 vi.mock("idb-keyval", () => ({
   get: vi.fn(),
@@ -197,7 +199,8 @@ describe("PscTransferService - trasferimento fase con relazione genitore", () =>
 
     const sec = sectionByTag("CollectionLavorazioni");
     const root = sec ? getDoc(sec.id) : null;
-    const countIdBefore = root ? Number(root.getAttribute("CountId") ?? 0) : 0;
+    const coll = root ? (root.firstElementChild ?? root) : null;
+    const countIdBefore = coll ? Number(coll.getAttribute("CountId") ?? 0) : 0;
 
     const service = new PscTransferService();
     const proposal = makeApprovedProposal("phase", { name: "Fase CountId" });
@@ -205,7 +208,8 @@ describe("PscTransferService - trasferimento fase con relazione genitore", () =>
 
     expect(result.status).toBe("transferred");
     const root2 = sec ? getDoc(sec.id) : null;
-    const countIdAfter = root2 ? Number(root2.getAttribute("CountId") ?? 0) : 0;
+    const coll2 = root2 ? (root2.firstElementChild ?? root2) : null;
+    const countIdAfter = coll2 ? Number(coll2.getAttribute("CountId") ?? 0) : 0;
     expect(countIdAfter).toBeGreaterThanOrEqual(countIdBefore);
     expect(countIdAfter).toBeGreaterThanOrEqual(Number(result.createdElementId));
   });
@@ -327,7 +331,7 @@ describe("PscTransferService - trasferimento rischio con relazione genitore", ()
     loadFile(sampleDsf2(), "test.dsf2");
 
     const service = new PscTransferService();
-    const proposal = makeApprovedProposal("risk", { name: "Rischio tp errato" }, "2", "32");
+    const proposal = makeApprovedProposal("risk", { name: "Rischio tp errato" }, "3", "32");
 
     const result = service.transferProposal(proposal);
 
@@ -368,7 +372,7 @@ describe("PscTransferService - preservazione dati esistenti", () => {
     const exported = exportFile();
     const reparsed = parseDsf2(exported);
 
-    const originalTags = sampleDsf2().sections.map((s) => s.rootTag);
+    const originalTags = parseDsf2(sampleDsf2()).sections.map((s) => s.rootTag);
     const reparsedTags = reparsed.sections.map((s) => s.rootTag);
     for (const tag of originalTags) {
       expect(reparsedTags).toContain(tag);
@@ -419,8 +423,15 @@ describe("PscTransferService - idempotenza e ripetizione", () => {
 });
 
 describe("PscTransferService - gestione errori e rollback", () => {
-  it("sezione di destinazione mancante restituisce errore", () => {
+  it("sezione di destinazione mancante restituisce errore", async () => {
     await closeFile();
+    // sampleDsf2 ignora l'argomento e restituisce sempre il fixture completo;
+    // usa syntheticDsf2 direttamente per costruire un documento senza CollectionLavorazioni.
+    const syntheticRaw = syntheticDsf2([
+      sampleXml[0], // CollectionComm
+      sampleXml[3], // CollectionRischi
+      sampleXml[4], // GanttLavorazioni
+    ]);
     loadFile(syntheticRaw, "nostruttura.dsf2");
 
     const service = new PscTransferService();
@@ -463,6 +474,129 @@ describe("PscTransferService - gestione errori e rollback", () => {
 
     const transferred = service.getTransfersByStatus("transferred");
     expect(transferred.length).toBe(1);
+  });
+});
+
+describe("PscTransferService - ricaricamento completo del progetto e visibilità ai consumer", () => {
+  it("la fase trasferita sopravvive a esportazione, parsing e ricaricamento completo del progetto", async () => {
+    loadFile(sampleDsf2(), "test.dsf2");
+
+    const sec = sectionByTag("CollectionLavorazioni");
+    const root = sec ? getDoc(sec.id) : null;
+    const coll = root ? (root.firstElementChild ?? root) : null;
+    const countIdBefore = coll ? Number(coll.getAttribute("CountId") ?? 0) : 0;
+    const existingCount = root ? root.querySelectorAll("ItemLavorazione").length : 0;
+
+    const service = new PscTransferService();
+    const proposal = makeApprovedProposal("phase", {
+      name: "Fase reload",
+      description: "Descrizione reload",
+    });
+    const result = service.transferProposal(proposal);
+    expect(result.status).toBe("transferred");
+    expect(result.structureVerified).toBe(true);
+
+    // Round-trip DSF2: esporta, riparsa e verifica che l'elemento sia presente nella sezione ricaricata.
+    const exported = exportFile();
+    const reparsed = parseDsf2(exported);
+    const secRep = reparsed.sections.find((s) => s.rootTag === "CollectionLavorazioni");
+    expect(secRep).toBeDefined();
+    expect(secRep?.originalXml).toContain("Fase reload");
+    expect(secRep?.originalXml).toContain(result.createdElementId);
+
+    // Ricaricamento COMPLETO del progetto (loadFile sostituisce il documento aperto).
+    await closeFile();
+    loadFile(exported, "reloaded.dsf2");
+
+    // Consumer dell'applicazione: ganttRows legge le fasi da CollectionLavorazioni usando lo store.
+    const gantt = ganttRows();
+    expect(gantt).toBeDefined();
+    const reloadedPhase = gantt?.rows.find((r) => r.title === "Fase reload");
+    expect(reloadedPhase).toBeDefined();
+
+    // Verifica diretta tramite lo store (stessa strada usata dai consumer).
+    const sec2 = sectionByTag("CollectionLavorazioni");
+    const root2 = sec2 ? getDoc(sec2.id) : null;
+    const el = root2 ? root2.querySelector(`[IdND="${result.createdElementId}"]`) : null;
+    expect(el).toBeDefined();
+    expect(el?.getAttribute("Tp")).toBe("31");
+    expect(el?.getAttribute("IsRoot")).toBe("false");
+    expect(el?.getAttribute("Titolo")).toBe("Fase reload");
+    expect(el?.getAttribute("DesAttivita")).toBe("Descrizione reload");
+
+    // CountId consistente dopo il ricaricamento.
+    const coll2 = root2 ? (root2.firstElementChild ?? root2) : null;
+    const countIdAfter = coll2 ? Number(coll2.getAttribute("CountId") ?? 0) : 0;
+    expect(countIdAfter).toBeGreaterThanOrEqual(countIdBefore);
+    expect(countIdAfter).toBeGreaterThanOrEqual(Number(result.createdElementId));
+
+    // I dati esistenti del progetto restano intatti: gli elementi originali più la fase nuova.
+    const itemsAfter = root2 ? root2.querySelectorAll("ItemLavorazione") : [];
+    expect(itemsAfter.length).toBe(existingCount + 1);
+    const cartella = root2 ? root2.querySelector('ItemLavorazione[IdND="2"]') : null;
+    expect(cartella?.getAttribute("Titolo")).toBe("Cartella sintetica");
+  });
+
+  it("il rischio trasferito sopravvive a esportazione, parsing e ricaricamento completo del progetto", async () => {
+    loadFile(sampleDsf2(), "test.dsf2");
+
+    const lavSection = sectionByTag("CollectionLavorazioni");
+    const lavRoot = lavSection ? getDoc(lavSection.id) : null;
+    const phase = lavRoot
+      ? Array.from(lavRoot.querySelectorAll("ItemLavorazione")).find(
+          (el) =>
+            el.getAttribute("IsRoot") !== "true" &&
+            el.getAttribute("IsCartella") !== "true"
+        )
+      : null;
+    const phaseId = phase ? phase.getAttribute("IdND") : undefined;
+
+    const service = new PscTransferService();
+    const proposal = makeApprovedProposal(
+      "risk",
+      { name: "Rischio reload", description: "Descrizione rischio", probability: 2, severity: 3 },
+      phaseId,
+      "31"
+    );
+    const result = service.transferProposal(proposal);
+    expect(result.status).toBe("transferred");
+    expect(result.structureVerified).toBe(true);
+
+    const exported = exportFile();
+    const reparsed = parseDsf2(exported);
+    const secRep = reparsed.sections.find((s) => s.rootTag === "CollectionRischi");
+    expect(secRep).toBeDefined();
+    expect(secRep?.originalXml).toContain("Rischio reload");
+    expect(secRep?.originalXml).toContain(result.createdElementId);
+
+    await closeFile();
+    loadFile(exported, "reloaded.dsf2");
+
+    // Consumer dell'applicazione: riskRows legge i rischi e risolve il percorso genitore dopo il reload.
+    const rows = riskRows();
+    expect(rows).toBeDefined();
+    const reloadedRisk = rows?.rows.find((r) => r.title === "Rischio reload");
+    expect(reloadedRisk).toBeDefined();
+    // Il percorso del consumatore risale fino alla fase genitore trasferita.
+    expect(reloadedRisk?.path).toContain("Fase sintetica");
+
+    const sec2 = sectionByTag("CollectionRischi");
+    const root2 = sec2 ? getDoc(sec2.id) : null;
+    const el = root2 ? root2.querySelector(`[IdND="${result.createdElementId}"]`) : null;
+    expect(el).toBeDefined();
+    expect(el?.getAttribute("Tp")).toBe("12");
+    expect(el?.getAttribute("IdPrnt")).toBe(phaseId);
+    expect(el?.getAttribute("TpPrnt")).toBe("31");
+    expect(el?.getAttribute("DannoPro")).toBe("2");
+    expect(el?.getAttribute("DannoEnt")).toBe("3");
+
+    const coll2 = root2 ? (root2.firstElementChild ?? root2) : null;
+    const countIdAfter = coll2 ? Number(coll2.getAttribute("CountId") ?? 0) : 0;
+    expect(countIdAfter).toBeGreaterThanOrEqual(3);
+
+    // Il rischio esistente del progetto resta intatto.
+    const esistente = root2 ? root2.querySelector('ItemRischio[IdND="2"]') : null;
+    expect(esistente?.getAttribute("Titolo")).toBe("Rischio sintetico");
   });
 });
 

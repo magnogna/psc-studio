@@ -30,19 +30,55 @@ import {
   VERIFIED_TRANSFERABLE_TYPES,
   type ParentChildRelation,
 } from "./transfer-types";
-import { getDoc, mutate, sectionByTag } from "@/lib/dsf2/store";
+import { getDoc, mutate, sectionByTag, exportFile } from "@/lib/dsf2/store";
 import { parseSectionXml, serializeSectionXml } from "@/lib/dsf2/xml";
 import { parseDsf2, writeDsf2, type Dsf2File } from "@/lib/dsf2/container";
 import { AIError } from "../errors/ai-errors";
 
 /**
- * Contatore globale per generare ID DSF2 numerici univoci nella sessione corrente.
- * Inizializzato a un valore alto per evitare collisioni con ID esistenti nei fixture.
+ * Alloca un nuovo identificativo DSF2 numerico basandosi sullo stato
+ * attuale della raccolta di destinazione.
+ *
+ * Legge il CountId e ispeziona gli identificativi esistenti per evitare
+ * collisioni, seguendo lo stesso pattern usato da insert.ts. Restituisce
+ * l'identificativo da assegnare e il nuovo CountId da scrivere sulla radice
+ * della raccolta.
+ *
+ * Restituisce null se la raccolta non è leggibile o contiene identificativi
+ * non validi o duplicati (stato inconsistente: non assegnare in modo non sicuro).
  */
-let nextDsf2Id = 100000;
+function allocateDsf2Id(sectionId: number): { id: number; countId: number } | null {
+  const root = getDoc(sectionId);
+  if (!root) return null;
 
-function generateDsf2Id(): number {
-  return nextDsf2Id++;
+  // L'elemento di raccolta è il primo figlio del wrapper <dsfwrap> restituito
+  // da getDoc (ovvero l'elemento radice della sezione DSF2, es. CollectionLavorazioni),
+  // che espone l'attributo CountId.
+  const coll = root.firstElementChild ?? root;
+  if (!coll) return null;
+
+  // Leggi e valida il CountId esistente sulla radice della raccolta.
+  let max = Number(coll.getAttribute("CountId") ?? 0);
+  if (!Number.isSafeInteger(max) || max < 0) max = 0;
+
+  // Ispeziona gli identificativi esistenti per prevenire collisioni.
+  const ids = new Set<string>();
+  for (const it of Array.from(coll.children)) {
+    if (!it.tagName?.startsWith("Item")) continue;
+    const id = it.getAttribute("IdND");
+    if (!id || !/^\d+$/.test(id)) {
+      // Identificativo malformato o mancante: stato inconsistente,
+      // non assegnare un nuovo identificativo in modo non sicuro.
+      return null;
+    }
+    if (ids.has(id)) return null; // identificativo duplicato nella raccolta
+    ids.add(id);
+    max = Math.max(max, Number(id));
+  }
+
+  const newId = max + 1;
+  if (!Number.isSafeInteger(newId) || newId > Number.MAX_SAFE_INTEGER) return null;
+  return { id: newId, countId: newId };
 }
 
 /**
@@ -158,7 +194,7 @@ function createPhaseElement(
   el.setAttribute("IsRoot", "false");
   el.setAttribute("Tp", DSF2_TYPE_CODES.phase);
   el.setAttribute("IdND", String(id));
-  el.setAttribute("TpPrnt", parentTp ?? DSF2_TYPE_CODES.phase);
+  el.setAttribute("TpPrnt", parentTp ?? "0");
   el.setAttribute("IdPrnt", parentId ?? "0");
   el.setAttribute("Titolo", String(data.name ?? ""));
   el.setAttribute("DesAttivita", String(data.description ?? ""));
@@ -266,6 +302,38 @@ function findDuplicateByTitleAndParent(
         (el.getAttribute("TpPrnt") ?? "0") === (parentTp ?? "0")
     ) ?? null
   );
+}
+
+/**
+ * Trova l'elemento genitore di una proposta nella sezione DSF2 corretta.
+ *
+ * La sezione del genitore dipende dal tipo di relazione (es. un rischio può
+ * avere un elemento fase in CollectionLavorazioni o un lavoratore in
+ * CollectionLavoratori come genitore), non necessariamente nella stessa
+ * sezione del figlio. Cerca l'identificativo del genitore tra tutte le
+ * sezioni genitore dichiarate per il tipo di figlio in SUPPORTED_RELATIONS.
+ *
+ * Restituisce l'elemento trovato e la sezione in cui risiede. Se
+ * `proposal.parentTp` è dichiarato, la verifica della corrispondenza del tipo
+ * spetta al chiamante (vengono restituiti tutti i candidati trovati).
+ */
+function findParentElement(proposal: TransferableProposal): { element: Element; sectionTag: string } | null {
+  if (!proposal.parentId || proposal.parentId === "0") return null;
+
+  const type = proposal.type;
+  const parentSections = SUPPORTED_RELATIONS
+    .filter((r) => r.childType === type)
+    .map((r) => r.parentSection);
+  // Fallback alla stessa sezione del figlio se non sono definite relazioni.
+  const sectionsToSearch = parentSections.length ? parentSections : [PROPOSAL_SECTIONS[type]];
+
+  for (const tag of sectionsToSearch) {
+    const section = getDocByTag(tag);
+    if (!section) continue;
+    const el = findElementById(section.id, proposal.parentId);
+    if (el) return { element: el, sectionTag: tag };
+  }
+  return null;
 }
 
 /**
@@ -390,22 +458,26 @@ export class PscTransferService {
       ];
     }
 
-    // Valida l'esistenza del genitore, se specificato
-    if (transferable.parentId) {
-      const parentElement = findElementById(section.id, transferable.parentId);
-      if (!parentElement) {
+    // Valida l'esistenza del genitore, se specificato.
+    // Il genitore può risiedere in una sezione diversa dal figlio (es. un rischio
+    // con genitore fase in CollectionLavorazioni): usa findParentElement per
+    // cercare tra tutte le sezioni genitore.
+    // parentId === "0" indica assenza di genitore (convenzione DSF2).
+    if (transferable.parentId && transferable.parentId !== "0") {
+      const found = findParentElement(transferable);
+      if (!found) {
         return [
           {
             field: "parentId",
             existingValue: null,
             proposedValue: transferable.parentId,
-            reason: `Elemento genitore con IdND="${transferable.parentId}" non trovato nella sezione ${sectionTag}.`,
+            reason: `Elemento genitore con IdND="${transferable.parentId}" non trovato.`,
           },
         ];
       }
-      // Se è specificato parentTp, verifica che corrisponda
+      // Se è specificato parentTp, verifica che corrisponda al genitore trovato.
       if (transferable.parentTp) {
-        const actualTp = parentElement.getAttribute("Tp");
+        const actualTp = found.element.getAttribute("Tp");
         if (actualTp !== transferable.parentTp) {
           return [
             {
@@ -462,7 +534,10 @@ export class PscTransferService {
     if (!root) return null;
     const ownerDocument = root.ownerDocument;
 
-    const elementId = generateDsf2Id();
+    const allocation = allocateDsf2Id(sectionId);
+    if (!allocation) return null;
+    const { id: elementId, countId: newCountId } = allocation;
+
     const element = createElementForProposal(
       proposal.type,
       proposal.data,
@@ -473,14 +548,9 @@ export class PscTransferService {
     );
 
     const sectionIds = [sectionId];
-    const countIdUpdates: Array<{ sectionId: number; newCountId: number }> = [];
-
-    // Calcola il nuovo CountId per la sezione.
-    // Il CountId è un attributo dell'elemento radice della sezione (per convenzione DSF2),
-    // non del primo figlio. Si legge dalla radice e si aggiorna di conseguenza.
-    const currentCountId = Number(root.getAttribute("CountId") ?? 0);
-    const newCountId = Math.max(currentCountId, elementId);
-    countIdUpdates.push({ sectionId, newCountId });
+    const countIdUpdates: Array<{ sectionId: number; newCountId: number }> = [
+      { sectionId, newCountId },
+    ];
 
     return { elementId, element, sectionIds, countIdUpdates };
   }
@@ -522,11 +592,13 @@ export class PscTransferService {
         const coll = root.firstElementChild ?? root;
         coll.appendChild(element);
 
-        // Aggiorna CountId sulla radice della sezione
+        // Aggiorna CountId sull'elemento di raccolta (primo figlio del wrapper),
+        // non sul wrapper <dsfwrap> stesso.
         for (const u of countIdUpdates) {
           const r = getDoc(u.sectionId);
           if (!r) continue;
-          r.setAttribute("CountId", String(u.newCountId));
+          const rc = r.firstElementChild ?? r;
+          rc.setAttribute("CountId", String(u.newCountId));
         }
       });
     } catch (error) {
@@ -648,6 +720,77 @@ export class PscTransferService {
   }
 
   /**
+   * Esegue la verifica di persistenza del trasferimento attraverso un vero
+   * round-trip DSF2: esporta il documento corrente (writeDsf2), lo riparsa
+   * (parseDsf2) e verifica che l'elemento trasferito sia presente, con il tag
+   * e l'identificativo attesi, nella sezione ricaricata.
+   *
+   * Questo è il livello autoritativo di verifica di persistenza. Se
+   * l'esportazione, il parsing o la ricerca dell'elemento falliscono, la
+   * verifica non è considerata superata: non si segnala mai successo quando
+   * il round-trip è saltato o fallito.
+   */
+  private verifyPersistedTransfer(
+    sectionId: number,
+    elementTag: string,
+    idND: string
+  ): { verified: boolean; error: string | null } {
+    try {
+      const exported = exportFile();
+      const reparsed = parseDsf2(exported);
+      const sec = reparsed.sections.find((s) => s.id === sectionId);
+      if (!sec?.originalXml) {
+        return {
+          verified: false,
+          error: `Sezione ${sectionId} non trovata dopo esportazione DSF2.`,
+        };
+      }
+      const reopenedRoot = parseSectionXml(sec.originalXml);
+      const el = reopenedRoot.querySelector(`[IdND="${idND}"]`);
+      if (!el) {
+        return {
+          verified: false,
+          error: `Elemento IdND="${idND}" non trovato dopo round-trip DSF2.`,
+        };
+      }
+      if (el.tagName.toLowerCase() !== elementTag.toLowerCase()) {
+        return {
+          verified: false,
+          error: `Tag non corrispondente dopo round-trip DSF2: ${el.tagName} != ${elementTag}.`,
+        };
+      }
+      return { verified: true, error: null };
+    } catch (e) {
+      return {
+        verified: false,
+        error: e instanceof Error ? e.message : String(e),
+      };
+    }
+  }
+
+  /**
+   * Ripristina il documento di una sezione allo stato precedente al mutamento,
+   * serializzando e riparsando l'XML salvato prima del trasferimento. Usato
+   * per effettuare il rollback quando la verifica di persistenza fallisce,
+   * in modo da non lasciare il documento in uno stato inconsistente.
+   */
+  private rollbackSection(
+    sectionId: number,
+    saved: { xml: string; countId: string | null }
+  ): void {
+    const root = getDoc(sectionId);
+    if (!root) return;
+    while (root.firstChild) root.removeChild(root.firstChild);
+    const parsed = parseSectionXml(saved.xml);
+    for (const child of Array.from(parsed.children)) {
+      root.appendChild(child);
+    }
+    const coll = root.firstElementChild ?? root;
+    if (saved.countId !== null) coll.setAttribute("CountId", saved.countId);
+    else coll.removeAttribute("CountId");
+  }
+
+  /**
    * Trasferisce una proposta approvata nel progetto PSC.
    *
    * Processo controllato:
@@ -715,10 +858,13 @@ export class PscTransferService {
       return result;
     }
 
-    // Valida genitore se specificato
-    if (proposal.parentId) {
-      const parentElement = findElementById(section.id, proposal.parentId);
-      if (!parentElement) {
+    // Valida genitore se specificato.
+    // Il genitore può risiedere in una sezione diversa dal figlio (es. un rischio
+    // con genitore fase in CollectionLavorazioni): usa findParentElement.
+    // parentId === "0" indica assenza di genitore (convenzione DSF2).
+    if (proposal.parentId && proposal.parentId !== "0") {
+      const found = findParentElement(proposal);
+      if (!found) {
         const result: TransferResult = this.makeResult(
           transferId,
           proposal,
@@ -727,7 +873,7 @@ export class PscTransferService {
           null,
           null,
           [],
-          `Elemento genitore con IdND="${proposal.parentId}" non trovato nella sezione ${sectionTag}.`,
+          `Elemento genitore con IdND="${proposal.parentId}" non trovato.`,
           false,
           true,
           false
@@ -737,7 +883,7 @@ export class PscTransferService {
         return result;
       }
       if (proposal.parentTp) {
-        const actualTp = parentElement.getAttribute("Tp");
+        const actualTp = found.element.getAttribute("Tp");
         if (actualTp !== proposal.parentTp) {
           const result: TransferResult = this.makeResult(
             transferId,
@@ -802,6 +948,17 @@ export class PscTransferService {
     }
 
     // 10: Applica mutazione atomica
+    // Salva lo stato pre-mutazione per poter effettuare il rollback nel caso
+    // la verifica di persistenza (round-trip DSF2) non vada a buon fine,
+    // evitando di lasciare il documento in uno stato inconsistente.
+    const preMutationRoot = getDoc(section.id);
+    const preMutation = preMutationRoot
+      ? {
+          xml: serializeSectionXml(preMutationRoot),
+          countId: (preMutationRoot.firstElementChild ?? preMutationRoot).getAttribute("CountId") ?? null,
+        }
+      : null;
+
     try {
       this.applyMutationPlan(plan, section.id, elementTag);
     } catch (e) {
@@ -823,18 +980,14 @@ export class PscTransferService {
       return result;
     }
 
-    // 11: Verifica struttura risultante
+    // 11: Verifica struttura risultante e persistenza (round-trip DSF2)
     let structureVerified = false;
     let verifyError: string | null = null;
     if (this.config.verifyStructure) {
-      const verification = this.verifyTransferStructure(
-        plan.element,
-        section.id,
-        elementTag
-      );
-      structureVerified = verification.verified;
-      verifyError = verification.error;
-      if (!structureVerified) {
+      // 11a: attributi e presenza nel documento in memoria
+      const domCheck = this.verifyTransferStructure(plan.element, section.id, elementTag);
+      if (!domCheck.verified) {
+        if (preMutation) this.rollbackSection(section.id, preMutation);
         const result: TransferResult = this.makeResult(
           transferId,
           proposal,
@@ -843,7 +996,34 @@ export class PscTransferService {
           null,
           null,
           [],
-          `Verifica struttura fallita: ${verifyError}`,
+          `Verifica struttura fallita: ${domCheck.error}`,
+          false,
+          true,
+          false
+        );
+        this.transfers.set(transferId, result);
+        this.notify();
+        return result;
+      }
+      // 11b: round-trip DSF2 (esportazione → parsing → ricaricamento sezione).
+      // Questa è la verifica autoritativa di persistenza. Se l'esportazione,
+      // il parsing o la ricerca dell'elemento falliscono, il trasferimento
+      // non è riportato come riuscito e lo stato in memoria viene ripristinato.
+      // Non si segnala mai successo quando il round-trip è saltato o fallito.
+      const persistCheck = this.verifyPersistedTransfer(section.id, elementTag, String(plan.elementId));
+      structureVerified = persistCheck.verified;
+      verifyError = persistCheck.error;
+      if (!persistCheck.verified) {
+        if (preMutation) this.rollbackSection(section.id, preMutation);
+        const result: TransferResult = this.makeResult(
+          transferId,
+          proposal,
+          sectionTag,
+          "failed",
+          null,
+          null,
+          [],
+          `Verifica persistenza fallita: ${verifyError}`,
           false,
           true,
           false
